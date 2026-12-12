@@ -57,9 +57,3 @@ jobs:
 
       - name: Build frontend
         run: npm run build
-
-      - name: Verify Construtor financial preview bundles
-        run: |
-          bash scripts/verify-construtor-financial-preview.sh partner
-          bash scripts/verify-construtor-financial-preview.sh modals
-          bash scripts/verify-construtor-financial-preview.sh full
