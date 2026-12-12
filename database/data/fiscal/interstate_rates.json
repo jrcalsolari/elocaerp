@@ -1,0 +1,20 @@
+{
+    "version": "2026-01",
+    "items": [
+        {"origin_state": "SP", "dest_state": "BA", "rate_percent": 7},
+        {"origin_state": "SP", "dest_state": "PE", "rate_percent": 7},
+        {"origin_state": "SP", "dest_state": "CE", "rate_percent": 7},
+        {"origin_state": "SP", "dest_state": "AM", "rate_percent": 7},
+        {"origin_state": "SP", "dest_state": "PA", "rate_percent": 7},
+        {"origin_state": "SP", "dest_state": "RJ", "rate_percent": 12},
+        {"origin_state": "SP", "dest_state": "MG", "rate_percent": 12},
+        {"origin_state": "SP", "dest_state": "PR", "rate_percent": 12},
+        {"origin_state": "SP", "dest_state": "RS", "rate_percent": 12},
+        {"origin_state": "RJ", "dest_state": "SP", "rate_percent": 12},
+        {"origin_state": "RJ", "dest_state": "BA", "rate_percent": 7},
+        {"origin_state": "MG", "dest_state": "SP", "rate_percent": 12},
+        {"origin_state": "MG", "dest_state": "BA", "rate_percent": 7},
+        {"origin_state": "PR", "dest_state": "SP", "rate_percent": 12},
+        {"origin_state": "RS", "dest_state": "SP", "rate_percent": 12}
+    ]
+}

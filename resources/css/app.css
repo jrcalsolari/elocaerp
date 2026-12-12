@@ -1,0 +1,169 @@
+@import './tour.css';
+@import './auth-showcase.css';
+@import './copilot.css';
+@import './list-toolbar.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    html.dark {
+        color-scheme: dark;
+    }
+
+    /* Raiz das telas do Construtor: os breakpoints da tela gerada são container queries (ver scopePageCss). */
+    [data-construtor-page-root] {
+        container-type: inline-size;
+    }
+
+    /* Campos nativos (select/textarea/input) fora dos componentes React */
+    html.dark select,
+    html.dark textarea,
+    html.dark input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='hidden']) {
+        @apply border-gray-600 bg-gray-800 text-gray-100;
+    }
+
+    html.dark input[type='checkbox'],
+    html.dark input[type='radio'] {
+        @apply border-gray-600 bg-gray-800;
+    }
+}
+
+@layer utilities {
+    .form-canvas {
+        background-color: rgb(248 250 252);
+        background-image:
+            radial-gradient(ellipse 80% 50% at 0% 0%, rgb(238 242 255 / 0.9), transparent 55%),
+            radial-gradient(ellipse 55% 40% at 100% 0%, rgb(245 243 255 / 0.7), transparent 50%);
+    }
+
+    html.dark .form-canvas {
+        background-color: rgb(3 7 18);
+        background-image:
+            radial-gradient(ellipse 80% 50% at 0% 0%, rgb(49 46 129 / 0.22), transparent 55%),
+            radial-gradient(ellipse 55% 40% at 100% 0%, rgb(76 29 149 / 0.16), transparent 50%);
+    }
+
+    .sidebar-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+    }
+
+    .sidebar-scroll::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .sidebar-scroll::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .sidebar-scroll::-webkit-scrollbar-thumb {
+        border-radius: 9999px;
+        background-color: rgb(148 163 184 / 0.4);
+    }
+
+    html.dark .sidebar-scroll {
+        scrollbar-color: rgb(75 85 99 / 0.8) transparent;
+    }
+
+    html.dark .sidebar-scroll::-webkit-scrollbar-thumb {
+        background-color: rgb(75 85 99 / 0.8);
+    }
+
+    .tabs-scroll {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .tabs-scroll::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* Só a aba ativa: :has() ignora display:none, então abas kanban/studio em cache
+       não podem travar o scroll vertical das listagens em tabela. */
+    main[data-tour-surface="screen"]:has([data-workspace-tab]:not(.hidden) [data-kanban-board]),
+    main[data-tour-surface="screen"]:has([data-workspace-tab]:not(.hidden) [data-construtor-studio]) {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .table-scroll {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    @media (max-width: 767px) {
+        .table-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: rgb(129 140 248 / 0.75) transparent;
+        }
+
+        .table-scroll::-webkit-scrollbar {
+            height: 8px;
+        }
+
+        .table-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .table-scroll::-webkit-scrollbar-thumb {
+            border-radius: 9999px;
+            background-color: rgb(129 140 248 / 0.55);
+        }
+
+        html.dark .table-scroll {
+            scrollbar-color: rgb(129 140 248 / 0.55) transparent;
+        }
+
+        html.dark .table-scroll::-webkit-scrollbar-thumb {
+            background-color: rgb(129 140 248 / 0.45);
+        }
+    }
+
+    .kanban-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: rgb(156 163 175 / 0.7) transparent;
+    }
+
+    .kanban-scroll::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .kanban-scroll::-webkit-scrollbar-thumb {
+        border-radius: 9999px;
+        background-color: rgb(156 163 175 / 0.7);
+    }
+
+    html.dark .kanban-scroll {
+        scrollbar-color: rgb(75 85 99 / 0.85) transparent;
+    }
+
+    html.dark .kanban-scroll::-webkit-scrollbar-thumb {
+        background-color: rgb(75 85 99 / 0.85);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        [data-kanban-card] {
+            transition: none;
+        }
+    }
+
+    @keyframes list-loading {
+        0% {
+            transform: translateX(-120%);
+        }
+
+        100% {
+            transform: translateX(350%);
+        }
+    }
+}
+
+.auth-glass-form input:not([type='checkbox']):not([type='radio']):focus,
+.auth-glass-form input:not([type='checkbox']):not([type='radio']):focus-visible {
+    outline: 2px solid rgb(255 255 255 / 0.85) !important;
+    outline-offset: 2px !important;
+}

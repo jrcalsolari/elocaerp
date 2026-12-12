@@ -1,0 +1,142 @@
+{
+    "valid": [
+        {
+            "expression": "1 + 2 * 3",
+            "variables": {},
+            "expected": 7
+        },
+        {
+            "expression": "(1 + 2) * 3",
+            "variables": {},
+            "expected": 9
+        },
+        {
+            "expression": "-revenue + 10",
+            "variables": {
+                "revenue": 4
+            },
+            "expected": 6
+        },
+        {
+            "expression": "revenue * (1 - discount_percent / 100)",
+            "variables": {
+                "revenue": 10000,
+                "discount_percent": 12.5
+            },
+            "expected": 8750
+        },
+        {
+            "expression": "(revenue - cost) / revenue * 100",
+            "variables": {
+                "revenue": 200,
+                "cost": 150
+            },
+            "expected": 25
+        },
+        {
+            "expression": "x / 0",
+            "variables": {
+                "x": 5
+            },
+            "expected": null
+        },
+        {
+            "expression": "missing + 1",
+            "variables": {},
+            "expected": null
+        },
+        {
+            "expression": "min(3, 1, 2) + max(4, 9)",
+            "variables": {},
+            "expected": 10
+        },
+        {
+            "expression": "abs(-7.5)",
+            "variables": {},
+            "expected": 7.5
+        },
+        {
+            "expression": "round(2.5)",
+            "variables": {},
+            "expected": 3
+        },
+        {
+            "expression": "round(-2.5)",
+            "variables": {},
+            "expected": -3
+        },
+        {
+            "expression": "round(10 / 3, 2)",
+            "variables": {},
+            "expected": 3.33
+        },
+        {
+            "expression": "if(margin < 20, 1, 0)",
+            "variables": {
+                "margin": 15
+            },
+            "expected": 1
+        },
+        {
+            "expression": "if(margin >= 20, margin, 0)",
+            "variables": {
+                "margin": 15
+            },
+            "expected": 0
+        },
+        {
+            "expression": "amount * rate / 100 * days / 30",
+            "variables": {
+                "amount": 3000,
+                "rate": 2,
+                "days": 45
+            },
+            "expected": 90
+        },
+        {
+            "expression": "a == b",
+            "variables": {
+                "a": 0.1,
+                "b": 0.1
+            },
+            "expected": 1
+        },
+        {
+            "expression": "a != b",
+            "variables": {
+                "a": 1,
+                "b": 2
+            },
+            "expected": 1
+        },
+        {
+            "expression": "round(financed * r / (1 - pow(1 + r, -n)), 2)",
+            "variables": {
+                "financed": 10000,
+                "r": 0.02,
+                "n": 12
+            },
+            "expected": 945.6
+        },
+        {
+            "expression": "pow(2, 10)",
+            "variables": {},
+            "expected": 1024
+        }
+    ],
+    "invalid": [
+        "1 +",
+        "alert(1)",
+        "constructor.prototype",
+        "a; b",
+        "x = 1",
+        "'texto'",
+        "round(1, 2, 3)",
+        "if(1, 2)",
+        "1 2",
+        "Math.max(1)",
+        "eval(1)",
+        "a[0]",
+        "pow(2)"
+    ]
+}

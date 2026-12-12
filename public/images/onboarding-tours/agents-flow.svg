@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 280" role="img" aria-labelledby="title desc">
+  <title id="title">Como funciona a Central de agentes</title>
+  <desc id="desc">Evento no ERP, fluxo, agente e registro</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#faf5ff"/>
+      <stop offset="100%" stop-color="#f8fafc"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#9333ea"/>
+    </marker>
+  </defs>
+  <rect width="520" height="280" rx="16" fill="url(#bg)"/>
+  <text x="260" y="30" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#581c87">Automacao em 4 passos</text>
+  <text x="260" y="50" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" fill="#64748b">Pense em: quando X acontecer, faca Y</text>
+
+  <rect x="28" y="72" width="108" height="64" rx="10" fill="#fff" stroke="#d8b4fe" stroke-width="2"/>
+  <text x="82" y="94" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#6b21a8">1. Algo</text>
+  <text x="82" y="108" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#6b21a8">acontece</text>
+  <text x="82" y="122" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#64748b">Venda, atraso,</text>
+  <text x="82" y="134" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#64748b">estoque baixo...</text>
+
+  <line x1="136" y1="104" x2="156" y2="104" stroke="#9333ea" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="156" y="72" width="108" height="64" rx="10" fill="#fff" stroke="#d8b4fe" stroke-width="2"/>
+  <text x="210" y="100" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="600" fill="#6b21a8">2. Fluxo</text>
+  <text x="210" y="116" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#64748b">Ligado = roda</text>
+  <text x="210" y="128" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#64748b">sozinho</text>
+
+  <line x1="264" y1="104" x2="284" y2="104" stroke="#9333ea" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="284" y="66" width="116" height="76" rx="10" fill="#7c3aed" stroke="#5b21b6" stroke-width="2"/>
+  <text x="342" y="94" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#fff">3. Agente</text>
+  <text x="342" y="110" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#ede9fe">Executa a</text>
+  <text x="342" y="122" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#ede9fe">missao (IA)</text>
+  <text x="342" y="134" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" fill="#ede9fe">Aviso ou acao</text>
+
+  <line x1="400" y1="104" x2="420" y2="104" stroke="#9333ea" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="420" y="72" width="72" height="64" rx="10" fill="#fff" stroke="#34d399" stroke-width="2"/>
+  <text x="456" y="100" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="600" fill="#047857">4. Fica</text>
+  <text x="456" y="116" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="600" fill="#047857">registrado</text>
+  <text x="456" y="130" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8" fill="#64748b">Auditoria</text>
+
+  <rect x="48" y="168" width="424" height="88" rx="12" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="2"/>
+  <text x="260" y="192" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#5b21b6">Duas pecas que trabalham juntas</text>
+  <text x="140" y="218" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#4c1d95">Cargo = o que fazer</text>
+  <text x="260" y="218" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" fill="#a78bfa">+</text>
+  <text x="380" y="218" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#4c1d95">Fluxo = quando disparar</text>
+  <text x="260" y="242" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#64748b">Voce liga o fluxo so quando confiar no roteiro</text>
+</svg>

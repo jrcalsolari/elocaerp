@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 200" role="img" aria-labelledby="title desc">
+  <title id="title">Abas da Central de agentes</title>
+  <desc id="desc">Cinco abas em ordem de uso tipico</desc>
+  <rect width="520" height="200" rx="16" fill="#f8fafc"/>
+  <text x="260" y="28" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" font-weight="700" fill="#334155">Onde configurar cada parte</text>
+
+  <g font-family="system-ui,sans-serif" font-size="10" font-weight="600">
+    <rect x="20" y="48" width="84" height="56" rx="8" fill="#ede9fe" stroke="#8b5cf6" stroke-width="2"/>
+    <text x="62" y="72" text-anchor="middle" fill="#5b21b6">Agentes</text>
+    <text x="62" y="88" text-anchor="middle" font-size="8" font-weight="400" fill="#64748b">Cargos</text>
+
+    <text x="112" y="80" text-anchor="middle" fill="#94a3b8" font-size="16">&#8594;</text>
+
+    <rect x="124" y="48" width="84" height="56" rx="8" fill="#ede9fe" stroke="#8b5cf6" stroke-width="2"/>
+    <text x="166" y="72" text-anchor="middle" fill="#5b21b6">Fluxos</text>
+    <text x="166" y="88" text-anchor="middle" font-size="8" font-weight="400" fill="#64748b">Quando roda</text>
+
+    <text x="216" y="80" text-anchor="middle" fill="#94a3b8" font-size="16">&#8594;</text>
+
+    <rect x="228" y="48" width="84" height="56" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+    <text x="270" y="72" text-anchor="middle" fill="#475569">Atalhos</text>
+    <text x="270" y="88" text-anchor="middle" font-size="8" font-weight="400" fill="#64748b">Filtros prontos</text>
+
+    <text x="320" y="80" text-anchor="middle" fill="#94a3b8" font-size="16">&#8594;</text>
+
+    <rect x="332" y="48" width="84" height="56" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+    <text x="374" y="72" text-anchor="middle" fill="#475569">Conexoes</text>
+    <text x="374" y="88" text-anchor="middle" font-size="8" font-weight="400" fill="#64748b">APIs fora</text>
+
+    <text x="424" y="80" text-anchor="middle" fill="#94a3b8" font-size="16">&#8594;</text>
+
+    <rect x="436" y="48" width="64" height="56" rx="8" fill="#ecfdf5" stroke="#34d399" stroke-width="2"/>
+    <text x="468" y="72" text-anchor="middle" fill="#047857">Auditoria</text>
+    <text x="468" y="88" text-anchor="middle" font-size="8" font-weight="400" fill="#64748b">Prova</text>
+  </g>
+
+  <rect x="40" y="128" width="440" height="52" rx="10" fill="#fff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="260" y="150" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#64748b">Neste tour voce passa por cada aba automaticamente.</text>
+  <text x="260" y="168" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="600" fill="#6366f1">Siga a seta: configurar &#8594; testar &#8594; monitorar</text>
+</svg>

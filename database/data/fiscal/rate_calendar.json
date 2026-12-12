@@ -1,0 +1,9 @@
+{
+    "source_url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm",
+    "items": [
+        {"year": 2026, "cbs_rate": 0.9, "ibs_state_rate": 0.1, "ibs_municipal_rate": 0, "gov_reducer_percent": 0, "settings": {"educational": true, "note": "LC 214 art. 348 — ano educativo"}},
+        {"year": 2027, "cbs_rate": 8.4, "ibs_state_rate": 0.05, "ibs_municipal_rate": 0.05, "gov_reducer_percent": 50, "settings": {"gov_reducer": "art. 370"}},
+        {"year": 2029, "cbs_rate": 8.8, "ibs_state_rate": 0.1, "ibs_municipal_rate": 0.1, "gov_reducer_percent": 50, "settings": {"ramp": true}},
+        {"year": 2033, "cbs_rate": 8.8, "ibs_state_rate": 8.8, "ibs_municipal_rate": 8.8, "gov_reducer_percent": 50, "settings": {"legacy_extinct": true}}
+    ]
+}

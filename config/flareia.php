@@ -1,0 +1,108 @@
+<?php
+
+use App\Support\Runtime\LambdaRuntime;
+use FlareIA\Sdk\Laravel\Senders\LaravelBrefSender;
+use FlareIA\Sdk\Laravel\Senders\LaravelHttpSender;
+use FlareIA\Sdk\Laravel\Support\Configuration;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+return [
+    'api_key' => env('FLAREIA_API_KEY'),
+
+    'base_url' => env('FLAREIA_BASE_URL', 'https://flareia.com.br'),
+
+    'enabled' => env('FLAREIA_ENABLED', true),
+
+    'environment' => env('FLAREIA_ENVIRONMENT', env('APP_ENV', 'production')),
+
+    'release' => env('FLAREIA_RELEASE'),
+
+    'sample_rate' => (float) env('FLAREIA_SAMPLE_RATE', 1.0),
+
+    /*
+    | Legacy toggle used when sender.class is LaravelHttpSender. Prefer the
+    | Vapor/Bref sender on Lambda — it queues traces/logs and keeps errors
+    | sync by default.
+    */
+    // Com LaravelHttpSender + true, erros vão para SendErrorReport na fila "default" (não existe no SQS do Lift).
+    'async_via_queue' => env('FLAREIA_ASYNC_VIA_QUEUE', false),
+
+    'queue' => env('FLAREIA_QUEUE', 'default'),
+
+    'timeout' => (int) env('FLAREIA_TIMEOUT', 15),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sender
+    |--------------------------------------------------------------------------
+    |
+    | LaravelHttpSender posts immediately (or FlareIA::send may still wrap
+    | errors with async_via_queue). On AWS Lambda (Laravel Vapor or Bref /
+    | Serverless) use one of:
+    |
+    |   'class' => \FlareIA\Sdk\Laravel\Senders\LaravelVaporSender::class,
+    |   // or
+    |   'class' => \FlareIA\Sdk\Laravel\Senders\LaravelBrefSender::class,
+    |
+    |   'config' => [
+    |       'queue_errors' => false,
+    |       'queue_traces' => true,
+    |       'queue_logs' => true,
+    |       'connection' => 'sqs',
+    |       'queue' => 'flareia',
+    |   ],
+    |
+    | Set async_via_queue to false so errors are not queued twice.
+    |
+    */
+    'sender' => [
+        'class' => LaravelBrefSender::class,
+        'config' => [
+            'timeout' => (int) env('FLAREIA_TIMEOUT', 15),
+            'queue_errors' => Configuration::envBoolean('FLAREIA_QUEUE_ERRORS', false),
+            'queue_traces' => Configuration::envBoolean('FLAREIA_QUEUE_TRACES', true),
+            'queue_logs' => Configuration::envBoolean('FLAREIA_QUEUE_LOGS', true),
+            'queue_security' => Configuration::envBoolean('FLAREIA_QUEUE_SECURITY', true),
+            'connection' => env('FLAREIA_QUEUE_CONNECTION', LambdaRuntime::isLambda() ? 'sqs' : null),
+            'queue' => env('FLAREIA_SENDER_QUEUE', env('SQS_QUEUE', env('FLAREIA_QUEUE', 'default'))),
+        ],
+    ],
+
+    'base_path' => env('FLAREIA_BASE_PATH', base_path()),
+
+    'collect_arguments' => env('FLAREIA_COLLECT_ARGUMENTS', false),
+
+    'trace' => env('FLAREIA_TRACE', true),
+
+    'recorders' => [
+        'query' => env('FLAREIA_RECORD_QUERIES', true),
+        'job' => env('FLAREIA_RECORD_JOBS', true),
+    ],
+
+    'security' => [
+        'enabled' => env('FLAREIA_SECURITY_ENABLED', true),
+        'honeypot' => env('FLAREIA_SECURITY_HONEYPOT', false),
+        'honeypot_paths' => [
+            'wp-login.php',
+            'phpmyadmin',
+            '.env',
+        ],
+        'flush_on_auth_failures' => (int) env('FLAREIA_SECURITY_FLUSH_AUTH_FAILURES', 10),
+    ],
+
+    'censor' => [
+        'body_fields' => ['password', 'password_confirmation', 'token', 'secret', 'api_key'],
+        'headers' => ['authorization', 'cookie', 'set-cookie', 'x-csrf-token', 'x-xsrf-token'],
+        'cookies' => false,
+        'session' => false,
+        'client_ips' => false,
+    ],
+
+    'ignore_exceptions' => [
+        AuthenticationException::class,
+        ValidationException::class,
+        NotFoundHttpException::class,
+    ],
+];

@@ -1,0 +1,21 @@
+/** Textos de negócio para campos obrigatórios de bem seriado (tour). */
+export default {
+    asset_type_id: 'Tipo de bem (equipamento, veículo, etc.) — define campos extras do patrimônio.',
+    serial_number: 'Número de série do fabricante — identificador único do bem.',
+    asset_tag: 'Patrimônio ou plaqueta interna da empresa para controle físico.',
+    manufacturer: 'Fabricante ou marca do equipamento.',
+    model: 'Modelo comercial do bem.',
+    manufactured_year: 'Ano de fabricação — útil para depreciação e garantia.',
+    purchased_at: 'Data de aquisição do bem.',
+    purchase_value: 'Valor pago na aquisição — base para depreciação e seguro.',
+    entry_invoice: 'Número da NF de entrada que originou o bem.',
+    in_service_at: 'Data em que o bem entrou em operação ou locação.',
+    warranty_months: 'Prazo de garantia em meses a partir da aquisição.',
+    warranty_until: 'Data final da garantia calculada ou informada.',
+    indemnity_value: 'Valor de indenização ou residual acordado em contrato.',
+    condition: 'Estado de conservação (novo, usado, reformado, etc.).',
+    warehouse_id: 'Depósito onde o bem está fisicamente localizado.',
+    branch_id: 'Filial responsável pelo bem.',
+    location_notes: 'Local físico detalhado (prateleira, galpão, cliente, etc.).',
+    notes: 'Observações gerais sobre o patrimônio.',
+};

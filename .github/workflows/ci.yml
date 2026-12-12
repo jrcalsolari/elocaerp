@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Install NPM dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/database.sqlite
+
+      - name: Run migrations and seed
+        run: |
+          php artisan migrate --force
+          php artisan db:seed --force
+
+      - name: Run Pint
+        run: vendor/bin/pint --test
+
+      - name: Run Pest
+        run: vendor/bin/pest
+
+      - name: Check tenant migration comments
+        run: php artisan schema:check-comments --tenant=demo
+
+      - name: Check route permission map
+        run: php artisan permissions:build-route-map --check
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Verify Construtor financial preview bundles
+        run: |
+          bash scripts/verify-construtor-financial-preview.sh partner
+          bash scripts/verify-construtor-financial-preview.sh modals
+          bash scripts/verify-construtor-financial-preview.sh full

@@ -1,0 +1,548 @@
+[
+    {
+        "label": "F0 Cockpit",
+        "path": "\/cockpit",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Leads",
+        "path": "\/partners\/leads",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Clientes",
+        "path": "\/partners\/clients",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Fornecedores",
+        "path": "\/partners\/suppliers",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Transportadoras",
+        "path": "\/partners\/carriers",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Funcionários",
+        "path": "\/partners\/employees",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Representantes",
+        "path": "\/partners\/representatives",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Avalistas",
+        "path": "\/partners\/guarantors",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Proprietários",
+        "path": "\/partners\/owners",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Produtos",
+        "path": "\/products",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Serviços",
+        "path": "\/services",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Filiais",
+        "path": "\/branches",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Depósitos",
+        "path": "\/settings\/warehouses",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Tributações",
+        "path": "\/fiscal\/tax-groups",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 NCM",
+        "path": "\/fiscal\/ncms",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Naturezas",
+        "path": "\/fiscal\/operation-natures",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 ICMS",
+        "path": "\/fiscal\/interstate-rates",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Modelos contrato",
+        "path": "\/fiscal\/contract-templates",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Plano contas",
+        "path": "\/settings\/chart-of-accounts",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Formas pagamento",
+        "path": "\/settings\/payment-methods",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Contas bancárias",
+        "path": "\/settings\/financial-accounts",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Tipos contato",
+        "path": "\/settings\/contact-types",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Tipos endereço",
+        "path": "\/settings\/address-types",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Origens",
+        "path": "\/settings\/partner-origins",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Classificações",
+        "path": "\/settings\/partner-classifications",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Canais venda",
+        "path": "\/settings\/sales-channels",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Caixas PDV",
+        "path": "\/settings\/pdv-registers",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Balanças PDV",
+        "path": "\/settings\/pdv-scales",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Config PDV",
+        "path": "\/settings\/pdv-settings",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Campos extras",
+        "path": "\/settings\/custom-fields",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Campos obrigatórios",
+        "path": "\/settings\/form-required-fields",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Situações",
+        "path": "\/settings\/statuses",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Unidades",
+        "path": "\/settings\/product-units",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Etiquetas",
+        "path": "\/settings\/product-labels",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Layouts impressão",
+        "path": "\/settings\/print-layouts",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Config gerais",
+        "path": "\/settings\/general",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 Usuários",
+        "path": "\/settings\/users",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F1 SLA",
+        "path": "\/settings\/sla-policies",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2 Orçamentos",
+        "path": "\/commercial\/quotations",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2 Locações",
+        "path": "\/commercial\/rentals",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2 Valores venda",
+        "path": "\/commercial\/price-tables",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2 Disponibilidade",
+        "path": "\/availability",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2 Calendário disp.",
+        "path": "\/availability\/calendar",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F2\/F3 Vendas",
+        "path": "\/operation\/sales",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Devoluções",
+        "path": "\/operation\/returns",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Envios",
+        "path": "\/operation\/shipments",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Retornos locação",
+        "path": "\/operation\/rental-returns",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Vistorias",
+        "path": "\/operation\/inspections",
+        "code": 500,
+        "exception": true,
+        "status": "FAIL"
+    },
+    {
+        "label": "F3 O.S.",
+        "path": "\/operation\/service-orders",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Cotações compra",
+        "path": "\/operation\/purchase-quotes",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Compras",
+        "path": "\/operation\/purchases",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Chamados",
+        "path": "\/operation\/tickets",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Estoque posição",
+        "path": "\/stock",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Movimentações",
+        "path": "\/stock\/movements",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F3 Transferências",
+        "path": "\/stock\/transfers",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 CR",
+        "path": "\/financial\/titles\/receivable",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 CP",
+        "path": "\/financial\/titles\/payable",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 Baixas",
+        "path": "\/financial\/settlements",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 Fluxo caixa",
+        "path": "\/financial\/cash-flow",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 Relat. financeiros",
+        "path": "\/financial\/reports",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 DRE",
+        "path": "\/financial\/reports\/dre",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F5 Boletos",
+        "path": "\/financial\/boletos",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 NF",
+        "path": "\/fiscal\/documents",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 Faturamento",
+        "path": "\/fiscal\/billing",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 Calendário cobranças",
+        "path": "\/fiscal\/billing\/calendar",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 Contratos",
+        "path": "\/fiscal\/contracts",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 Retenções",
+        "path": "\/fiscal\/reports\/withholdings",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F4 Simulador",
+        "path": "\/fiscal\/simulator",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F6 Conciliação",
+        "path": "\/platform\/bank-reconciliation",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F6 Hub relatórios",
+        "path": "\/platform\/report-hub",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F6 Webhooks",
+        "path": "\/platform\/webhooks",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F6 Import\/export",
+        "path": "\/platform\/import-export",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F6 PDV",
+        "path": "\/platform\/pdv",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F7 IA",
+        "path": "\/ai\/chat",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F7 Construtor",
+        "path": "\/construtor",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F7 Conexões",
+        "path": "\/construtor\/connections",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F0 Perfil",
+        "path": "\/profile",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    },
+    {
+        "label": "F0 Forgot password",
+        "path": "\/forgot-password",
+        "code": 200,
+        "exception": false,
+        "status": "OK"
+    }
+]

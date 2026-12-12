@@ -1,0 +1,760 @@
+/* Gestão Hub — tema do tour (Driver.js motor, visual próprio) */
+
+.driver-active-element {
+    outline: none !important;
+    box-shadow: 0 0 0 2px rgb(99 102 241 / 0.95) !important;
+}
+
+.gestaohub-tour.driver-popover {
+    /* Não usar all:unset — remove position:fixed que o Driver.js exige para posicionar o popover */
+    box-sizing: border-box;
+    position: fixed;
+    /*
+     * driver.css define right:0. Sem !important: no lado "right" o Driver.js posiciona pelo `right` inline —
+     * forçar right:auto jogava o popover para a borda esquerda da tela.
+     */
+    right: auto;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: min(20rem, calc(100vw - 2rem));
+    max-width: min(23rem, calc(100vw - 4.5rem));
+    background: #fff;
+    border: 1px solid rgb(226 232 240 / 0.9);
+    border-radius: 1rem;
+    box-shadow:
+        0 24px 48px -18px rgb(15 23 42 / 0.32),
+        0 8px 16px -10px rgb(79 70 229 / 0.18),
+        0 0 0 1px rgb(99 102 241 / 0.05);
+    animation: gh-tour-pop-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    overflow: hidden;
+    font-family: inherit;
+    color: rgb(15 23 42);
+    z-index: 1000000;
+}
+
+html.dark .gestaohub-tour.driver-popover {
+    background: rgb(15 23 42);
+    border-color: rgb(51 65 85);
+    color: rgb(241 245 249);
+    box-shadow:
+        0 20px 40px -16px rgb(0 0 0 / 0.5),
+        0 0 0 1px rgb(99 102 241 / 0.18);
+}
+
+.gestaohub-tour .driver-popover-arrow {
+    display: none;
+}
+
+.gestaohub-tour .gh-tour-accent {
+    height: 3px;
+    background: linear-gradient(90deg, rgb(99 102 241), rgb(139 92 246), rgb(56 189 248));
+}
+
+.gestaohub-tour .gh-tour-badge {
+    display: inline-flex;
+    align-items: center;
+    margin: 1rem 1.25rem 0;
+    padding: 0.2rem 0.55rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: rgb(67 56 202);
+    background: rgb(238 242 255);
+    border: 1px solid rgb(199 210 254);
+}
+
+html.dark .gestaohub-tour .gh-tour-badge {
+    color: rgb(165 180 252);
+    background: rgb(30 27 75 / 0.55);
+    border-color: rgb(67 56 202 / 0.45);
+}
+
+.gestaohub-tour .driver-popover-title {
+    font-size: 0.9375rem;
+    font-weight: 650;
+    line-height: 1.4;
+    margin: 0;
+    padding: 1rem 2.75rem 0 1.25rem;
+    color: inherit;
+}
+
+.gestaohub-tour .gh-tour-badge + .driver-popover-title {
+    padding-top: 0.625rem;
+}
+
+.gestaohub-tour .driver-popover-description {
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    margin: 0;
+    padding: 0.375rem 1.25rem 0;
+    color: rgb(71 85 105);
+}
+
+html.dark .gestaohub-tour .driver-popover-description {
+    color: rgb(148 163 184);
+}
+
+.gestaohub-tour .gh-tour-progress {
+    display: flex;
+    align-items: center;
+    padding: 0.75rem 1.25rem 0.25rem;
+}
+
+.gestaohub-tour .gh-tour-progress-text {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: rgb(100 116 139);
+}
+
+html.dark .gestaohub-tour .gh-tour-progress-text {
+    color: rgb(148 163 184);
+}
+
+.gestaohub-tour .driver-popover-footer > .driver-popover-progress-text {
+    display: none !important;
+}
+
+.gestaohub-tour .driver-popover-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.625rem 0.75rem;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid rgb(226 232 240);
+    background: rgb(248 250 252 / 0.65);
+}
+
+.gestaohub-tour .driver-popover-footer .gh-tour-skip {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.gestaohub-tour .driver-popover-navigation-btns {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+}
+
+html.dark .gestaohub-tour .driver-popover-footer {
+    border-top-color: rgb(51 65 85);
+    background: rgb(30 41 59 / 0.45);
+}
+
+.gestaohub-tour .driver-popover-prev-btn,
+.gestaohub-tour .driver-popover-next-btn,
+.gestaohub-tour .driver-popover-close-btn {
+    all: unset;
+    box-sizing: border-box;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    border-radius: 0.5rem;
+    padding: 0.45rem 0.875rem;
+    transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.gestaohub-tour .driver-popover-prev-btn {
+    color: rgb(71 85 105);
+    border: 1px solid rgb(203 213 225);
+    background: #fff;
+}
+
+html.dark .gestaohub-tour .driver-popover-prev-btn {
+    color: rgb(203 213 225);
+    border-color: rgb(71 85 105);
+    background: rgb(30 41 59);
+}
+
+.gestaohub-tour .driver-popover-prev-btn:hover {
+    background: rgb(248 250 252);
+}
+
+html.dark .gestaohub-tour .driver-popover-prev-btn:hover {
+    background: rgb(51 65 85);
+}
+
+.gestaohub-tour .driver-popover-next-btn {
+    color: #fff;
+    background: rgb(79 70 229);
+    box-shadow: 0 1px 2px rgb(79 70 229 / 0.35);
+}
+
+.gestaohub-tour .driver-popover-next-btn:hover {
+    background: rgb(99 102 241);
+}
+
+.gestaohub-tour .gh-tour-skip {
+    all: unset;
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: rgb(100 116 139);
+    padding: 0.25rem 0.375rem;
+    border-radius: 0.375rem;
+    white-space: nowrap;
+}
+
+.gestaohub-tour .gh-tour-skip:hover {
+    color: rgb(71 85 105);
+    background: rgb(241 245 249);
+}
+
+html.dark .gestaohub-tour .gh-tour-skip:hover {
+    color: rgb(226 232 240);
+    background: rgb(51 65 85);
+}
+
+.gestaohub-tour .driver-popover-close-btn {
+    position: absolute;
+    top: 0.625rem;
+    right: 0.625rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgb(100 116 139);
+    border-radius: 0.375rem;
+}
+
+.gestaohub-tour .driver-popover-close-btn:hover {
+    color: rgb(51 65 85);
+    background: rgb(241 245 249);
+}
+
+html.dark .gestaohub-tour .driver-popover-close-btn:hover {
+    color: rgb(226 232 240);
+    background: rgb(51 65 85);
+}
+
+@media (max-width: 640px) {
+    .gestaohub-tour.driver-popover {
+        max-width: calc(100vw - 1.5rem);
+    }
+}
+
+/* Etapa 1 — hero de marketing (sem âncora na UI) */
+.gestaohub-tour.gestaohub-tour--marketing.driver-popover {
+    min-width: min(26rem, calc(100vw - 2rem));
+    max-width: min(32rem, calc(100vw - 2rem));
+}
+
+.gestaohub-tour .gh-tour-marketing-hero {
+    margin: -1px -1px 0;
+    overflow: hidden;
+    border-radius: 0.875rem 0.875rem 0 0;
+    line-height: 0;
+}
+
+.gestaohub-tour .gh-tour-marketing-hero-img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+}
+
+.gestaohub-tour .gh-tour-marketing-eyebrow {
+    margin: 0 1rem 0.25rem;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgb(56 189 248);
+}
+
+html.dark .gestaohub-tour .gh-tour-marketing-eyebrow {
+    color: rgb(125 211 252);
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-title {
+    padding: 0 1rem;
+    font-size: 1.25rem;
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-description {
+    padding: 0.5rem 1rem 0;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+/* Passo com fluxograma (explicação para usuário leigo) */
+.gestaohub-tour.gestaohub-tour--diagram.driver-popover {
+    min-width: min(28rem, calc(100vw - 2rem));
+    max-width: min(34rem, calc(100vw - 2rem));
+}
+
+.gestaohub-tour .gh-tour-diagram {
+    margin: -1px -1px 0;
+    overflow: hidden;
+    border-radius: 0.875rem 0.875rem 0 0;
+    background: linear-gradient(180deg, rgb(248 250 252) 0%, rgb(255 255 255) 100%);
+    line-height: 0;
+    padding: 0.5rem 0.5rem 0;
+}
+
+html.dark .gestaohub-tour .gh-tour-diagram {
+    background: linear-gradient(180deg, rgb(15 23 42) 0%, rgb(30 41 59) 100%);
+}
+
+.gestaohub-tour .gh-tour-diagram-img {
+    width: 100%;
+    height: auto;
+    max-height: 11.5rem;
+    object-fit: contain;
+    display: block;
+    border-radius: 0.5rem;
+}
+
+.gestaohub-tour.gestaohub-tour--diagram .driver-popover-title {
+    padding: 0.65rem 1rem 0;
+    font-size: 1.1rem;
+}
+
+.gestaohub-tour.gestaohub-tour--diagram .driver-popover-description {
+    padding: 0.35rem 1rem 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+
+/* ── Visual 2026: progresso, botões com ícone, capa, impactos e "como funciona" ── */
+
+@keyframes gh-tour-pop-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.985);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes gh-tour-flow-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.gestaohub-tour {
+    --gh-tour-accent: rgb(99 102 241);
+    --gh-tour-accent-strong: rgb(79 70 229);
+    --gh-tour-accent-soft: rgb(238 242 255);
+    --gh-tour-accent-ring: rgb(199 210 254);
+}
+
+.gestaohub-tour.gestaohub-tour--accent-violet {
+    --gh-tour-accent: rgb(139 92 246);
+    --gh-tour-accent-strong: rgb(124 58 237);
+    --gh-tour-accent-soft: rgb(245 243 255);
+    --gh-tour-accent-ring: rgb(221 214 254);
+}
+
+.gestaohub-tour.gestaohub-tour--accent-fuchsia {
+    --gh-tour-accent: rgb(217 70 239);
+    --gh-tour-accent-strong: rgb(192 38 211);
+    --gh-tour-accent-soft: rgb(253 244 255);
+    --gh-tour-accent-ring: rgb(245 208 254);
+}
+
+.gestaohub-tour.gestaohub-tour--accent-sky {
+    --gh-tour-accent: rgb(14 165 233);
+    --gh-tour-accent-strong: rgb(2 132 199);
+    --gh-tour-accent-soft: rgb(240 249 255);
+    --gh-tour-accent-ring: rgb(186 230 253);
+}
+
+html.dark .gestaohub-tour {
+    --gh-tour-accent-soft: rgb(30 41 59 / 0.7);
+    --gh-tour-accent-ring: rgb(71 85 105);
+}
+
+.gestaohub-tour .driver-popover-title {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+/* Progresso segmentado */
+.gestaohub-tour .gh-tour-progress {
+    gap: 0.75rem;
+    padding: 0.875rem 1.25rem 0.375rem;
+}
+
+.gestaohub-tour .gh-tour-progress-bar {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.gestaohub-tour .gh-tour-progress-segment {
+    flex: 1 1 0;
+    height: 0.25rem;
+    border-radius: 9999px;
+    background: rgb(226 232 240);
+    transition: background 0.25s;
+}
+
+html.dark .gestaohub-tour .gh-tour-progress-segment {
+    background: rgb(51 65 85);
+}
+
+.gestaohub-tour .gh-tour-progress-segment.is-done {
+    background: var(--gh-tour-accent-ring);
+}
+
+.gestaohub-tour .gh-tour-progress-segment.is-current {
+    background: linear-gradient(90deg, var(--gh-tour-accent-strong), var(--gh-tour-accent));
+}
+
+html.dark .gestaohub-tour .gh-tour-progress-segment.is-done {
+    background: rgb(99 102 241 / 0.45);
+}
+
+.gestaohub-tour .gh-tour-progress-text {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Botões com ícone */
+.gestaohub-tour .driver-popover-prev-btn,
+.gestaohub-tour .driver-popover-next-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.gestaohub-tour .driver-popover-prev-btn i,
+.gestaohub-tour .driver-popover-next-btn i {
+    font-size: 0.7rem;
+}
+
+.gestaohub-tour .driver-popover-next-btn {
+    background: linear-gradient(135deg, rgb(79 70 229), rgb(124 58 237));
+    box-shadow: 0 6px 14px -6px rgb(79 70 229 / 0.6);
+}
+
+.gestaohub-tour .driver-popover-next-btn:hover {
+    background: linear-gradient(135deg, rgb(99 102 241), rgb(139 92 246));
+}
+
+.gestaohub-tour .driver-popover-next-btn:focus-visible,
+.gestaohub-tour .driver-popover-prev-btn:focus-visible {
+    outline: 2px solid rgb(129 140 248);
+    outline-offset: 2px;
+}
+
+.gestaohub-tour .driver-popover-btn-disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.gestaohub-tour .driver-popover-close-btn {
+    z-index: 2;
+}
+
+/* Capa: selo sobre a imagem + degradê, como na apresentação principal */
+.gestaohub-tour .gh-tour-marketing-hero {
+    position: relative;
+}
+
+.gestaohub-tour .gh-tour-marketing-hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(15 23 42 / 0) 55%, rgb(15 23 42 / 0.55) 100%);
+    pointer-events: none;
+}
+
+.gestaohub-tour .gh-tour-marketing-eyebrow {
+    position: absolute;
+    left: 1rem;
+    bottom: 0.875rem;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.3rem 0.65rem;
+    border-radius: 9999px;
+    font-size: 0.65rem;
+    line-height: 1.2;
+    color: #fff;
+    background: rgb(15 23 42 / 0.55);
+    border: 1px solid rgb(255 255 255 / 0.25);
+    backdrop-filter: blur(6px);
+}
+
+html.dark .gestaohub-tour .gh-tour-marketing-eyebrow {
+    color: #fff;
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-title {
+    padding: 1rem 2.75rem 0 1.25rem;
+    font-size: 1.35rem;
+    letter-spacing: -0.02em;
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-description {
+    padding: 0.4rem 1.25rem 0;
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-close-btn {
+    color: #fff;
+    background: rgb(15 23 42 / 0.35);
+    backdrop-filter: blur(6px);
+}
+
+.gestaohub-tour.gestaohub-tour--marketing .driver-popover-close-btn:hover {
+    color: #fff;
+    background: rgb(15 23 42 / 0.6);
+}
+
+.gestaohub-tour .gh-tour-impacts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0.875rem 1.25rem 0;
+    padding: 0;
+    list-style: none;
+}
+
+.gestaohub-tour .gh-tour-impact {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.625rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--gh-tour-accent-ring);
+    background: var(--gh-tour-accent-soft);
+}
+
+.gestaohub-tour .gh-tour-impact-icon {
+    display: inline-flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    color: #fff;
+    background: linear-gradient(135deg, var(--gh-tour-accent-strong), var(--gh-tour-accent));
+    font-size: 0.75rem;
+}
+
+.gestaohub-tour .gh-tour-impact-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.gestaohub-tour .gh-tour-impact-value {
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.gestaohub-tour .gh-tour-impact-label {
+    font-size: 0.68rem;
+    line-height: 1.35;
+    color: rgb(100 116 139);
+}
+
+html.dark .gestaohub-tour .gh-tour-impact-label {
+    color: rgb(148 163 184);
+}
+
+/* Como funciona */
+.gestaohub-tour.gestaohub-tour--flow.driver-popover {
+    min-width: min(36rem, calc(100vw - 2rem));
+    max-width: min(40rem, calc(100vw - 2rem));
+}
+
+.gestaohub-tour.gestaohub-tour--flow .gh-tour-accent {
+    height: 4px;
+    background: linear-gradient(90deg, var(--gh-tour-accent-strong), var(--gh-tour-accent), rgb(129 140 248));
+}
+
+.gestaohub-tour.gestaohub-tour--flow .driver-popover-title {
+    padding-top: 1.25rem;
+    font-size: 1.2rem;
+}
+
+.gestaohub-tour .gh-tour-flow {
+    margin: 1rem 1.25rem 0;
+}
+
+.gestaohub-tour .gh-tour-flow-eyebrow {
+    margin: 0 0 0.625rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgb(100 116 139);
+}
+
+html.dark .gestaohub-tour .gh-tour-flow-eyebrow {
+    color: rgb(148 163 184);
+}
+
+.gestaohub-tour .gh-tour-flow-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: none;
+}
+
+.gestaohub-tour .gh-tour-flow-step {
+    position: relative;
+    padding: 0.75rem;
+    border-radius: 0.875rem;
+    border: 1px solid rgb(226 232 240);
+    background: linear-gradient(180deg, #fff 0%, rgb(248 250 252) 100%);
+    animation: gh-tour-flow-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: var(--gh-tour-flow-delay, 0ms);
+}
+
+html.dark .gestaohub-tour .gh-tour-flow-step {
+    border-color: rgb(51 65 85);
+    background: linear-gradient(180deg, rgb(30 41 59) 0%, rgb(15 23 42) 100%);
+}
+
+/* Conector entre os passos (seta discreta à direita de cada cartão, exceto o último) */
+.gestaohub-tour .gh-tour-flow-step:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 1.55rem;
+    right: -0.55rem;
+    z-index: 1;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-top: 2px solid var(--gh-tour-accent);
+    border-right: 2px solid var(--gh-tour-accent);
+    transform: rotate(45deg);
+    opacity: 0.7;
+}
+
+.gestaohub-tour .gh-tour-flow-icon {
+    position: relative;
+    display: inline-flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    color: #fff;
+    font-size: 0.85rem;
+    background: linear-gradient(135deg, var(--gh-tour-accent-strong), var(--gh-tour-accent));
+    box-shadow: 0 8px 16px -10px var(--gh-tour-accent-strong);
+}
+
+.gestaohub-tour .gh-tour-flow-number {
+    position: absolute;
+    top: -0.35rem;
+    right: -0.45rem;
+    display: inline-flex;
+    min-width: 1.1rem;
+    height: 1.1rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.2rem;
+    border-radius: 9999px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: var(--gh-tour-accent-strong);
+    background: #fff;
+    box-shadow: 0 0 0 1px var(--gh-tour-accent-ring);
+}
+
+html.dark .gestaohub-tour .gh-tour-flow-number {
+    background: rgb(15 23 42);
+    color: #fff;
+}
+
+.gestaohub-tour .gh-tour-flow-title {
+    margin: 0.625rem 0 0;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.gestaohub-tour .gh-tour-flow-text {
+    margin: 0.2rem 0 0;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    color: rgb(100 116 139);
+}
+
+html.dark .gestaohub-tour .gh-tour-flow-text {
+    color: rgb(148 163 184);
+}
+
+.gestaohub-tour .gh-tour-flow-trust {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0.75rem 0 0;
+    padding: 0.6rem 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: rgb(4 120 87);
+    background: rgb(236 253 245);
+    border: 1px solid rgb(167 243 208);
+}
+
+.gestaohub-tour .gh-tour-flow-trust i {
+    margin-top: 0.15rem;
+}
+
+html.dark .gestaohub-tour .gh-tour-flow-trust {
+    color: rgb(110 231 183);
+    background: rgb(6 78 59 / 0.35);
+    border-color: rgb(6 95 70 / 0.6);
+}
+
+@media (max-width: 640px) {
+    .gestaohub-tour .gh-tour-impacts {
+        grid-template-columns: 1fr;
+    }
+
+    .gestaohub-tour .gh-tour-impact {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    .gestaohub-tour .gh-tour-flow-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .gestaohub-tour .gh-tour-flow-step::after {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gestaohub-tour.driver-popover,
+    .gestaohub-tour .gh-tour-flow-step {
+        animation: none;
+    }
+}

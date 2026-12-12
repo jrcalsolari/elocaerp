@@ -1,0 +1,18 @@
+* text=auto eol=lf
+
+# CNAB e scripts Windows: o CRLF faz parte do formato.
+*.RET text eol=crlf
+*.ret text eol=crlf
+*.REM text eol=crlf
+*.rem text eol=crlf
+*.bat text eol=crlf
+
+*.blade.php diff=html
+*.css diff=css
+*.html diff=html
+*.md diff=markdown
+*.php diff=php
+
+/.github export-ignore
+CHANGELOG.md export-ignore
+.styleci.yml export-ignore

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cteProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/cte">
+  <CTe>
+    <infCte Id="CTe35240814200166000187570010000000011234567890">
+      <ide>
+        <cUF>35</cUF>
+        <nCT>1</nCT>
+        <serie>1</serie>
+        <dhEmi>2024-08-01T10:00:00-03:00</dhEmi>
+        <tpCTe>0</tpCTe>
+        <mod>57</mod>
+      </ide>
+      <emit>
+        <CNPJ>14200166000187</CNPJ>
+        <xNome>Transportadora Teste</xNome>
+      </emit>
+      <rem>
+        <CNPJ>12345678000199</CNPJ>
+        <xNome>Remetente</xNome>
+      </rem>
+      <dest>
+        <CNPJ>72708896008</CNPJ>
+        <xNome>Filial Destino</xNome>
+      </dest>
+      <vPrest>
+        <vTPrest>320.50</vTPrest>
+      </vPrest>
+      <imp>
+        <ICMS>
+          <vICMS>38.40</vICMS>
+        </ICMS>
+      </imp>
+      <infCTeNorm>
+        <infDoc>
+          <infNFe>
+            <chNFe>35240814200166000187550010000000011234567890</chNFe>
+          </infNFe>
+        </infDoc>
+      </infCTeNorm>
+    </infCte>
+  </CTe>
+</cteProc>

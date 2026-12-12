@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "Despacho",
+    "slug": "locerp-field-manager",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F4FBF7"
+    },
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4FBF7",
+    "androidStatusBar": {
+      "backgroundColor": "#F4FBF7",
+      "barStyle": "dark-content",
+      "translucent": false
+    },
+    "web": {
+      "favicon": "./assets/icon.png",
+      "bundler": "metro"
+    },
+    "ios": {
+      "statusBarStyle": "dark",
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      },
+      "usesCleartextTraffic": true,
+      "package": "com.jcalsolari.locerpfieldmanager"
+    },
+    "plugins": [
+      "expo-asset",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4FBF7",
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "imageWidth": 256
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

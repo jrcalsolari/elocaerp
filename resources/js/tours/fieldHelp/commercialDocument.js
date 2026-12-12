@@ -1,0 +1,23 @@
+/** Textos de negócio para campos obrigatórios de documentos comerciais (tour). */
+export default {
+    partner_id: 'Cliente ou fornecedor vinculado ao documento. Define crédito, fiscal e contatos.',
+    branch_id: 'Filial emissora — impacta sequência numérica, estoque e faturamento.',
+    warehouse_id: 'Depósito de saída ou entrada dos itens físicos.',
+    price_table_id: 'Tabela de preços aplicada aos itens. Atualiza valores unitários automaticamente.',
+    salesperson_id: 'Representante ou vendedor responsável pela negociação e comissões.',
+    sales_channel_id: 'Canal comercial de origem (loja, e-commerce, telemarketing, etc.).',
+    issue_date: 'Data de emissão ou abertura do documento.',
+    start_date: 'Início do período de locação ou vigência contratual.',
+    end_date: 'Fim previsto da locação ou contrato.',
+    valid_until: 'Prazo de validade da proposta ou cotação.',
+    payment_method_id: 'Forma de pagamento principal ou padrão para faturamento.',
+    billing_frequency: 'Periodicidade de geração de faturas recorrentes (locação).',
+    payment_terms: 'Condição de pagamento à vista ou parcelado.',
+    installments_count: 'Número de parcelas quando a condição é parcelada.',
+    discount: 'Desconto comercial aplicado sobre o subtotal dos itens.',
+    carrier_id: 'Transportadora responsável pela entrega ou coleta.',
+    delivery_scheduled_date: 'Data agendada para envio ou entrega ao cliente.',
+    freight_amount: 'Valor do frete somado ao total do documento.',
+    notes: 'Observações visíveis em impressões ou para o cliente.',
+    internal_notes: 'Anotações internas da equipe — não saem em documentos.',
+};

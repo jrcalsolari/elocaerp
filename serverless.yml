@@ -1,0 +1,295 @@
+# Deploy com osls (https://github.com/oss-serverless/osls), o CLI aberto
+# mantido pelo Bref. Não usa o Serverless Framework v4, que exige conta.
+#
+#   npm install
+#   composer install --no-dev --optimize-autoloader
+#   npx osls deploy
+#
+# Segredos vêm do ambiente do deploy (APP_KEY, DB_*, ACM_CERTIFICATE_ARN, MAIL_*), não do painel.
+# Domínio padrão: gestaohuberp.com.br (+ *.gestaohuberp.com.br nos tenants).
+# ACM em us-east-1 (apex + *.gestaohuberp.com.br), exigência do CDN na frente do Lambda.
+# Não rode `php artisan config:cache` na máquina de deploy: o Bref monta
+# o cache no cold start, com os caminhos /var/task e /tmp.
+#
+# Rede (igual FlareIA): VPC privada dual-stack, Egress-Only IGW para saída IPv6 — sem NAT Gateway.
+# S3: Gateway Endpoint — scripts/aws-s3-vpc-gateway-endpoint.sh
+# SQS/SMTP/Pusher/OpenAI: AWS_USE_DUALSTACK_ENDPOINT=true (SDK usa hostnames IPv6).
+# Defina no deploy: GESTAOHUB_LAMBDA_SG_1/2, GESTAOHUB_LAMBDA_SUBNET_1/2 (subnets com IPv6 + EIGW).
+#
+# A função web fica em 28s porque a API Gateway HTTP API corta em 30s,
+# mesmo com o timeout de evento do Lambda em 30 minutos (nov/2026).
+# Trabalho longo vai para a fila. O maior job (aprovação em lote) pede 900s;
+# o worker fica em 960s, abaixo do teto de 1800s.
+service: gestaohub
+
+frameworkVersion: '3'
+
+useDotenv: true
+
+provider:
+    name: aws
+    region: sa-east-1
+    stage: ${opt:stage, 'production'}
+    # x86_64: as layers extras do Bref (gd) ainda não existem para arm64.
+    architecture: x86_64
+    vpc:
+        securityGroupIds:
+            - ${env:GESTAOHUB_LAMBDA_SG_1}
+            - ${env:GESTAOHUB_LAMBDA_SG_2}
+        subnetIds:
+            - ${env:GESTAOHUB_LAMBDA_SUBNET_1}
+            - ${env:GESTAOHUB_LAMBDA_SUBNET_2}
+    environment:
+        APP_NAME: ${env:APP_NAME, 'Gestão Hub'}
+        APP_ENV: production
+        APP_KEY: ${env:APP_KEY}
+        APP_DEBUG: 'false'
+        # APP_URL = apex (e-mails, console). HTTP usa ForceRequestRootUrl por host do tenant.
+        APP_URL: ${construct:website.url}
+        APP_TIMEZONE: ${env:APP_TIMEZONE, 'America/Sao_Paulo'}
+        APP_LOCALE: ${env:APP_LOCALE, 'pt_BR'}
+        APP_FALLBACK_LOCALE: ${env:APP_FALLBACK_LOCALE, 'en'}
+        APP_FAKER_LOCALE: ${env:APP_FAKER_LOCALE, 'pt_BR'}
+        TRUSTED_PROXIES: ${env:TRUSTED_PROXIES, '*'}
+        LOG_CHANNEL: stderr
+        LOG_STDERR_FORMATTER: Bref\Monolog\CloudWatchFormatter
+        # PDF e Excel são binários. Sem isso o runtime do Bref tenta colocar
+        # os bytes no JSON da Lambda e a invocação morre fora do Laravel.
+        # https://bref.sh/docs/runtimes/http.html#binary-responses
+        BREF_BINARY_RESPONSES: '1'
+        # O bridge troca sessão de arquivo para cookie. Esta aplicação usa o banco.
+        SESSION_DRIVER: database
+        SESSION_CONNECTION: central
+        CACHE_STORE: database
+        DB_CACHE_CONNECTION: central
+        DB_CACHE_LOCK_CONNECTION: central
+        APP_MAINTENANCE_DRIVER: cache
+        APP_MAINTENANCE_STORE: database
+        FISCAL_SYNC_TRANSMISSION: 'false'
+        MAIL_MAILER: smtp
+        MAIL_SCHEME: ${env:MAIL_SCHEME, 'smtp'}
+        MAIL_HOST: ${env:MAIL_HOST}
+        MAIL_PORT: ${env:MAIL_PORT, '587'}
+        MAIL_USERNAME: ${env:MAIL_USERNAME}
+        MAIL_PASSWORD: ${env:MAIL_PASSWORD}
+        MAIL_FROM_ADDRESS: ${env:MAIL_FROM_ADDRESS}
+        MAIL_FROM_NAME: ${env:MAIL_FROM_NAME, 'Gestão Hub'}
+        SITE_CONTACT_EMAIL: ${env:SITE_CONTACT_EMAIL, ''}
+        SITE_WHATSAPP: ${env:SITE_WHATSAPP, ''}
+        SITE_PRIVACY_EMAIL: ${env:SITE_PRIVACY_EMAIL, ''}
+        OPENAI_API_KEY: ${env:OPENAI_API_KEY, ''}
+        ELEVENLABS_API_KEY: ${env:ELEVENLABS_API_KEY, ''}
+        ELEVENLABS_URL: ${env:ELEVENLABS_URL, 'https://elevenlabs-proxy.jcalsolari.workers.dev/v1'}
+        ELEVENLABS_PROXY_TOKEN: ${env:ELEVENLABS_PROXY_TOKEN, ''}
+        # Disco local do framework vai para /tmp. Arquivos do usuário ficam no S3.
+        FILESYSTEM_DISK: local
+        UPLOADS_DISK: s3
+        TEMPORARY_DISK: s3_temporary
+        AWS_BUCKET: ${construct:uploads.bucketName}
+        AWS_TEMPORARY_BUCKET: ${construct:temporary.bucketName}
+        AWS_USE_PATH_STYLE_ENDPOINT: 'false'
+        AWS_USE_DUALSTACK_ENDPOINT: 'true'
+        QUEUE_CONNECTION: sqs
+        SQS_QUEUE: ${construct:jobs.queueUrl}
+        SQS_PREFIX: https://sqs.${aws:region}.amazonaws.com/${aws:accountId}
+        # Realtime: servidor compatível com o protocolo Pusher (Soketi).
+        # O .env não entra no pacote Lambda; estas chaves é que chegam na função.
+        # PUSHER_HOST vazio faz o SDK usar api-{cluster}.pusher.com.
+        # O build do Vite precisa de VITE_PUSHER_HOST no mesmo host (WebSocket do browser).
+        BROADCAST_CONNECTION: pusher
+        PUSHER_APP_ID: ${env:PUSHER_APP_ID}
+        PUSHER_APP_KEY: ${env:PUSHER_APP_KEY}
+        PUSHER_APP_SECRET: ${env:PUSHER_APP_SECRET}
+        PUSHER_APP_CLUSTER: ${env:PUSHER_APP_CLUSTER, 'mt1'}
+        PUSHER_HOST: ${env:PUSHER_HOST, ''}
+        PUSHER_PORT: ${env:PUSHER_PORT, '443'}
+        PUSHER_SCHEME: ${env:PUSHER_SCHEME, 'https'}
+        TENANCY_CENTRAL_DOMAINS: ${env:APP_DOMAIN, 'gestaohuberp.com.br'}
+        TENANCY_TENANT_DOMAIN_SUFFIX: ${env:APP_DOMAIN, 'gestaohuberp.com.br'}
+        DB_CONNECTION: mysql
+        DB_HOST: ${env:DB_HOST}
+        DB_PORT: ${env:DB_PORT, '3306'}
+        DB_DATABASE: ${env:DB_DATABASE}
+        DB_USERNAME: ${env:DB_USERNAME}
+        DB_PASSWORD: ${env:DB_PASSWORD}
+        SANCTUM_CONNECTION: ${env:SANCTUM_CONNECTION, 'central'}
+        PASSPORT_CONNECTION: ${env:PASSPORT_CONNECTION, 'central'}
+        API_VERSION: ${env:API_VERSION, '1.0.0'}
+        CONSTRUTOR_AI_PROVIDER: ${env:CONSTRUTOR_AI_PROVIDER, 'openai'}
+        CONSTRUTOR_AI_MODEL: ${env:CONSTRUTOR_AI_MODEL, 'gpt-4o-mini'}
+        CONSTRUTOR_MAX_MESSAGES_PER_DAY: ${env:CONSTRUTOR_MAX_MESSAGES_PER_DAY, '200'}
+        CONSTRUTOR_MAX_TOKENS_PER_MONTH: ${env:CONSTRUTOR_MAX_TOKENS_PER_MONTH, '500000'}
+        FISCAL_SEFAZ_FAKE: ${env:FISCAL_SEFAZ_FAKE, 'false'}
+        # FlareIA — chave no .env do deploy (useDotenv); .env não vai no pacote Lambda.
+        FLAREIA_API_KEY: ${env:FLAREIA_API_KEY, ''}
+        FLAREIA_ENABLED: ${env:FLAREIA_ENABLED, 'true'}
+        FLAREIA_BASE_URL: ${env:FLAREIA_BASE_URL, 'https://flareia.com.br'}
+        FLAREIA_TIMEOUT: ${env:FLAREIA_TIMEOUT, '15'}
+        FLAREIA_ASYNC_VIA_QUEUE: 'false'
+        # Não defina FLAREIA_SENDER aqui (YAML escapa \\ e quebra o FQCN).
+        # config/flareia.php escolhe LaravelBrefSender quando LAMBDA_TASK_ROOT está setado.
+        FLAREIA_QUEUE_CONNECTION: sqs
+        FLAREIA_SECURITY_ENABLED: ${env:FLAREIA_SECURITY_ENABLED, 'true'}
+        CONSTRUTOR_COMPILE_FUNCTION: ${self:service}-${sls:stage}-construtorCompileV2
+
+    iam:
+        role:
+            statements:
+                - Effect: Allow
+                  Action:
+                      - lambda:InvokeFunction
+                  Resource:
+                      - arn:aws:lambda:${aws:region}:${aws:accountId}:function:${self:service}-${sls:stage}-construtorCompileV2
+    ecr:
+        images:
+            php_app:
+                path: .
+                file: docker/lambda/web.Dockerfile
+                platform: linux/amd64
+            construtor_compile:
+                path: .
+                file: docker/lambda/construtor-compile.Dockerfile
+                platform: linux/amd64
+
+
+resources:
+    extensions:
+        # Lift: Ipv6AllowedForDualStack nas funções (saída IPv6 via EIGW, sem NAT).
+        WebLambdaFunction:
+            Properties:
+                VpcConfig:
+                    SecurityGroupIds:
+                        - ${env:GESTAOHUB_LAMBDA_SG_1}
+                        - ${env:GESTAOHUB_LAMBDA_SG_2}
+                    SubnetIds:
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_1}
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_2}
+                    Ipv6AllowedForDualStack: true
+        ArtisanLambdaFunction:
+            Properties:
+                VpcConfig:
+                    SecurityGroupIds:
+                        - ${env:GESTAOHUB_LAMBDA_SG_1}
+                        - ${env:GESTAOHUB_LAMBDA_SG_2}
+                    SubnetIds:
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_1}
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_2}
+                    Ipv6AllowedForDualStack: true
+        JobsWorkerLambdaFunction:
+            Properties:
+                VpcConfig:
+                    SecurityGroupIds:
+                        - ${env:GESTAOHUB_LAMBDA_SG_1}
+                        - ${env:GESTAOHUB_LAMBDA_SG_2}
+                    SubnetIds:
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_1}
+                        - ${env:GESTAOHUB_LAMBDA_SUBNET_2}
+                    Ipv6AllowedForDualStack: true
+
+package:
+    patterns:
+        - '!node_modules/**'
+        - '!tests/**'
+        - '!apps/**'
+        - '!docs/**'
+        - '!docker/**'
+        - '!.git/**'
+        - '!.cursor/**'
+        - '!.env'
+        - '!.env.*'
+        - '!storage/**'
+        - 'storage/oauth-private.key'
+        - 'storage/oauth-public.key'
+        - '!public/hot'
+        - '!public/storage'
+        - '!public/build/**'
+        - 'public/build/manifest.json'
+        - '!resources/js/**'
+        - '!resources/css/**'
+        # O Construtor monta o prompt lendo o catálogo em disco.
+        - 'resources/js/Components/**'
+
+functions:
+    web:
+        name: ${self:service}-${sls:stage}-webV2
+        image:
+            name: php_app
+            command:
+                - public/index.php
+        environment:
+            BREF_RUNTIME: fpm
+        timeout: 28
+        memorySize: 1024
+        events:
+            - httpApi: '*'
+    artisan:
+        name: ${self:service}-${sls:stage}-artisanV2
+        image:
+            name: php_app
+            command:
+                - artisan
+        timeout: 900
+        memorySize: 1024
+        environment:
+            BREF_RUNTIME: console
+            # Console/seed não deve depender de Pusher (VPC sem NAT → timeout na API REST).
+            BROADCAST_CONNECTION: log
+        events:
+            - schedule:
+                  rate: rate(1 minute)
+                  input: '"schedule:run"'
+    construtorCompile:
+        name: ${self:service}-${sls:stage}-construtorCompileV2
+        image:
+            name: construtor_compile
+            command:
+                - scripts/construtor-compile-handler.handler
+        timeout: 20
+        memorySize: 2048
+
+constructs:
+    website:
+        type: server-side-website
+        domain:
+            - ${env:APP_DOMAIN, 'gestaohuberp.com.br'}
+            - "*.${env:APP_DOMAIN, 'gestaohuberp.com.br'}"
+        certificate: ${env:ACM_CERTIFICATE_ARN}
+        # Estáticos no S3/CloudFront (Lambda não serve public/ — só index.php).
+        versionedAssets: true
+        assets:
+            '/build/*': public/build
+            '/images/*': public/images
+            '/flags/*': public/flags
+            '/videos/*': public/videos
+            '/demo/*': public/demo
+            '/favicon.ico': public/favicon.ico
+            '/favicon.svg': public/favicon.svg
+            '/robots.txt': public/robots.txt
+    jobs:
+        type: queue
+        worker:
+            name: ${self:service}-${sls:stage}-jobsWorkerV2
+            image:
+                name: php_app
+                command:
+                    - Bref\LaravelBridge\Queue\QueueHandler
+            environment:
+                BREF_RUNTIME: function
+            timeout: 960
+            memorySize: 1024
+            ephemeralStorageSize: 4096
+    uploads:
+        type: storage
+        allowAcl: true
+    temporary:
+        type: storage
+        allowAcl: true
+        cors: ${construct:website.url}
+        lifecycleRules:
+            - prefix: ''
+              expirationInDays: 1
+
+plugins:
+    - ./vendor/bref/bref
+    - ./vendor/bref/extra-php-extensions
+    - serverless-lift

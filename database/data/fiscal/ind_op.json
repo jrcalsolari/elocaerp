@@ -1,0 +1,12 @@
+{
+    "version": "2026-01",
+    "items": [
+        {"code": 0, "description": "Operação padrão / locação privada", "operation_pattern": "rental"},
+        {"code": 1, "description": "Compra governamental", "operation_pattern": "gov_purchase"},
+        {"code": 2, "description": "Remessa por locação ou comodato", "operation_pattern": "shipment"},
+        {"code": 3, "description": "Retorno de locação", "operation_pattern": "return"},
+        {"code": 4, "description": "Transferência entre estabelecimentos", "operation_pattern": "transfer"},
+        {"code": 5, "description": "Demonstração", "operation_pattern": "demo"},
+        {"code": 6, "description": "Venda de mercadoria", "operation_pattern": "sale"}
+    ]
+}

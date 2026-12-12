@@ -1,0 +1,32 @@
+.git
+.cursor
+.idea
+.vscode
+
+.env
+.env.*
+
+node_modules
+tests
+docs
+apps
+
+storage/**
+!storage/oauth-private.key
+!storage/oauth-public.key
+
+# No Lambda /var/task é read-only: packages.php e services.php PRECISAM
+# ir na imagem (gerados no host com package:discover). Sem isso o discovery
+# falha e nenhum provider de pacote registra (FlareIA, Inertia, etc.).
+bootstrap/cache/*.php
+!bootstrap/cache/packages.php
+!bootstrap/cache/services.php
+
+
+public/storage
+public/hot
+
+vendor/bin
+
+*.log
+

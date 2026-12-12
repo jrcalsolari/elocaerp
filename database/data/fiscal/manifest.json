@@ -1,0 +1,8 @@
+{
+    "source": "IT 2025.002-RTC",
+    "version": "1.60",
+    "published_at": "2026-06-23",
+    "source_url": "https://www.nfe.fazenda.gov.br/portal/principal.aspx",
+    "cff_api": "https://cff.svrs.rs.gov.br/api/v1/consultas/classTrib",
+    "notes": "Recorte operacional Gestão Hub (locação + serviços acessórios). Atualizar pela tabela oficial do portal NF-e antes de cada release."
+}

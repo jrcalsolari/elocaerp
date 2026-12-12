@@ -1,0 +1,114 @@
+/*
+ * Barra das listagens (ListPageHeader + useToolbarFit).
+ * O hook mede o cabeçalho e grava em data-fit a primeira etapa que cabe; aqui cada etapa vira layout.
+ */
+
+[data-list-header] {
+    min-width: 0;
+}
+
+/* Enquanto houver etapa mais compacta para tentar, nada quebra linha: o hook detecta o estouro e compacta. */
+[data-list-header]:not([data-fit='wrap']) [data-list-filters],
+[data-list-header]:not([data-fit='wrap']) [data-list-actions],
+[data-list-header]:not([data-fit='wrap']) [data-list-actions] .flex-wrap {
+    flex-wrap: nowrap;
+}
+
+/* Alinha à direita com margem automática (e não justify-end): assim o estouro vai para a direita e é medido. */
+[data-list-header] [data-list-actions] > :first-child:not(:empty),
+[data-list-header] [data-list-actions] > :first-child:empty + :not(:empty) {
+    margin-left: auto;
+}
+
+/* Slots vazios (ex.: barra de seleção sem itens) não ocupam espaço nem somam espaçamento. */
+[data-list-header] [data-list-actions] > :empty {
+    display: none;
+}
+
+[data-list-header] [data-list-actions] > *,
+[data-list-header] [data-list-actions] .flex-wrap > * {
+    flex-shrink: 0;
+}
+
+/* Etapas empilhadas: busca e filtros numa linha, ações na seguinte (alinhadas à direita). */
+[data-list-header]:is([data-fit^='stack'], [data-fit='wrap']) {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+[data-list-header]:is([data-fit^='stack'], [data-fit='wrap']) [data-list-filters] {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+[data-list-header]:is([data-fit^='stack'], [data-fit='wrap']) [data-list-actions] {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+}
+
+[data-list-header]:is([data-fit^='stack'], [data-fit='wrap']) .list-header__spacer {
+    display: none;
+}
+
+[data-list-header][data-fit='wrap'] [data-list-actions],
+[data-list-header][data-fit='wrap'] [data-list-actions] .flex-wrap {
+    flex-wrap: wrap;
+}
+
+/*
+ * Etapas só com ícone: botões e links com ícone escondem o rótulo (o texto continua no DOM para leitores de tela
+ * e o hook põe o rótulo como dica). O botão principal (indigo) só compacta em stack-compact. Itens de menus
+ * suspensos e painéis (absolute/fixed, role menu/dialog) nunca compactam.
+ */
+[data-list-header]:is([data-fit$='icons'], [data-fit='stack-compact'], [data-fit='wrap'])
+    [data-list-actions]
+    :is(button, a):has(> i, > svg, > span > i):not(.bg-indigo-600):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *),
+[data-list-header][data-fit='stack-compact']
+    [data-list-actions]
+    :is(button, a).bg-indigo-600:has(> i, > svg):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *) {
+    font-size: 0;
+    line-height: 1.25rem;
+    gap: 0;
+    padding-left: 0.625rem;
+    padding-right: 0.625rem;
+}
+
+[data-list-header]:is([data-fit$='icons'], [data-fit='stack-compact'], [data-fit='wrap']) [data-list-actions] :is(button, a):not(.bg-indigo-600):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *) > :is(i, svg),
+[data-list-header]:is([data-fit$='icons'], [data-fit='stack-compact'], [data-fit='wrap']) [data-list-actions] :is(button, a):not(.bg-indigo-600):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *) > span > i,
+[data-list-header][data-fit='stack-compact'] [data-list-actions] :is(button, a).bg-indigo-600 > :is(i, svg) {
+    margin: 0;
+}
+
+/* Especificidade zero: ícones com tamanho próprio (ex.: text-[11px]) mantêm o deles. */
+:where([data-list-header]:is([data-fit$='icons'], [data-fit='stack-compact'], [data-fit='wrap'])) :where([data-list-actions]) :where(button, a):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *) :where(i, svg) {
+    font-size: 0.875rem;
+}
+
+/* Empilhado: a busca divide a linha com o botão Filtrar em vez de ocupar a linha inteira. */
+[data-list-header]:is([data-fit^='stack'], [data-fit='wrap']) [data-list-filters] > [data-tour='tour-search'] {
+    flex: 1 1 9rem;
+    width: auto;
+    min-width: 9rem;
+}
+
+/* Nas etapas mais compactas os botões ficam mais próximos para caber em uma linha no celular. */
+[data-list-header]:is([data-fit='stack-compact'], [data-fit='wrap']) [data-list-actions],
+[data-list-header]:is([data-fit='stack-compact'], [data-fit='wrap']) [data-list-actions] div.flex {
+    column-gap: 0.375rem;
+}
+
+[data-list-header]:is([data-fit='stack-compact'], [data-fit='wrap']) [data-list-actions] :is(button, a):has(> i, > svg, > span > i):not(:is(.absolute, .fixed, [role='menu'], [role='dialog']) *) {
+    padding-left: 0.4375rem;
+    padding-right: 0.4375rem;
+}
+
+/* Quando quebra de vez, todas as linhas ficam alinhadas à direita. */
+[data-list-header][data-fit='wrap'] [data-list-actions] {
+    justify-content: flex-end;
+    row-gap: 0.375rem;
+}
+
+[data-list-header][data-fit='wrap'] [data-list-actions] > * {
+    margin-left: 0 !important;
+}

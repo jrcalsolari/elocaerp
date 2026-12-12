@@ -1,0 +1,45 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "vite build",
+        "dev": "vite",
+        "deploy": "osls deploy",
+        "deploy:print": "osls print"
+    },
+    "devDependencies": {
+        "@headlessui/react": "^2.0.0",
+        "@inertiajs/react": "^2.0.0",
+        "@tailwindcss/forms": "^0.5.3",
+        "@tailwindcss/vite": "^4.0.0",
+        "@vitejs/plugin-react": "^6.0.0",
+        "autoprefixer": "^10.4.12",
+        "concurrently": "^10.0.3",
+        "esbuild": "^0.28.2",
+        "laravel-vite-plugin": "^3.1",
+        "osls": "^4.8.1",
+        "postcss": "^8.4.31",
+        "react": "^18.2.0",
+        "react-dom": "^18.2.0",
+        "serverless-lift": "^1.38.0",
+        "tailwindcss": "^3.2.1",
+        "vite": "^8.0.0"
+    },
+    "optionalDependencies": {
+        "@laravel/multiplex": "^0.4.1"
+    },
+    "dependencies": {
+        "@fortawesome/fontawesome-free": "^7.3.1",
+        "axios": "^1.19.0",
+        "driver.js": "^1.8.0",
+        "highcharts": "^13.0.1",
+        "highcharts-react-official": "^3.2.3",
+        "laravel-echo": "^2.4.0",
+        "leaflet": "^1.9.4",
+        "pusher-js": "^8.6.0",
+        "react-leaflet": "^4.2.1",
+        "react-markdown": "^9.1.0",
+        "remark-gfm": "^4.0.1"
+    }
+}

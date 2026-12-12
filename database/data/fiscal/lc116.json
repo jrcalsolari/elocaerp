@@ -1,0 +1,33 @@
+{
+    "source_url": "https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp116.htm",
+    "items": [
+        {"code": "1.01", "description": "Análise e desenvolvimento de sistemas", "pcr_applicable": true},
+        {"code": "1.02", "description": "Programação", "pcr_applicable": true},
+        {"code": "1.03", "description": "Processamento, armazenamento ou hospedagem de dados", "pcr_applicable": true},
+        {"code": "1.04", "description": "Elaboração de programas de computadores", "pcr_applicable": true},
+        {"code": "1.05", "description": "Licenciamento ou cessão de direito de uso de programas", "pcr_applicable": false},
+        {"code": "1.07", "description": "Suporte técnico em informática", "pcr_applicable": true},
+        {"code": "3.02", "description": "Cessão de andaimes, palcos, coberturas e outras estruturas", "pcr_applicable": false},
+        {"code": "3.04", "description": "Locação, sublocação, arrendamento de ferrovia, rodovia, postes, cabos", "pcr_applicable": false},
+        {"code": "3.05", "description": "Cessão de uso de áreas de domínio público", "pcr_applicable": false},
+        {"code": "7.02", "description": "Execução, por administração, empreitada ou subempreitada, de obras", "pcr_applicable": false},
+        {"code": "7.05", "description": "Reparação, conservação e reforma de edifícios", "pcr_applicable": true},
+        {"code": "7.10", "description": "Limpeza, manutenção e conservação de vias e logradouros", "pcr_applicable": true},
+        {"code": "10.02", "description": "Agenciamento, corretagem ou intermediação de bens móveis ou imóveis", "pcr_applicable": false},
+        {"code": "11.02", "description": "Vigilância, segurança ou monitoramento de bens e pessoas", "pcr_applicable": true},
+        {"code": "14.01", "description": "Lubrificação, limpeza, lustração, revisão, conserto e restauração", "pcr_applicable": true},
+        {"code": "14.02", "description": "Assistência técnica", "pcr_applicable": true},
+        {"code": "14.03", "description": "Recondicionamento de motores", "pcr_applicable": true},
+        {"code": "14.04", "description": "Recauchutagem ou regeneração de pneus", "pcr_applicable": true},
+        {"code": "14.05", "description": "Restauração, recondicionamento, acondicionamento, pintura", "pcr_applicable": true},
+        {"code": "14.06", "description": "Montagem e desmontagem de máquinas, equipamentos e aparelhos", "pcr_applicable": false},
+        {"code": "14.09", "description": "Alfaiataria e costura, quando o material for fornecido pelo usuário", "pcr_applicable": false},
+        {"code": "14.13", "description": "Funilaria e lanternagem", "pcr_applicable": true},
+        {"code": "14.14", "description": "Carpintaria e serralheria", "pcr_applicable": true},
+        {"code": "17.05", "description": "Fornecimento de mão-de-obra", "pcr_applicable": true},
+        {"code": "17.08", "description": "Assessoria ou consultoria de qualquer natureza", "pcr_applicable": true},
+        {"code": "17.10", "description": "Agenciamento, corretagem ou intermediação de contratos", "pcr_applicable": false},
+        {"code": "17.19", "description": "Contabilidade, inclusive serviços técnicos e auxiliares", "pcr_applicable": true},
+        {"code": "17.23", "description": "Perícias, laudos, exames técnicos e avaliações", "pcr_applicable": true}
+    ]
+}

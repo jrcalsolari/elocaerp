@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Services\Fiscal;
+
+use App\Models\BillingCycle;
+use App\Services\Cnab\BankSlipReversalService;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+class BillingReversalService
+{
+    public function __construct(
+        private readonly BankSlipReversalService $bankSlipReversalService,
+    ) {}
+
+    public function reverse(BillingCycle $cycle): void
+    {
+        if ($cycle->status !== 'invoiced') {
+            throw new InvalidArgumentException('Somente ciclos faturados podem ser estornados.');
+        }
+
+        $title = $cycle->financialTitle;
+
+        if ($title === null) {
+            throw new InvalidArgumentException('Ciclo sem título financeiro vinculado.');
+        }
+
+        if ((float) $title->paid_amount > 0 || $title->status === 'paid') {
+            throw new InvalidArgumentException('Estorne o recebimento antes de estornar o faturamento.');
+        }
+
+        DB::transaction(function () use ($cycle, $title) {
+            $this->bankSlipReversalService->handleTitleCancellation($title, 'billing_reversal');
+
+            $title->update(['status' => 'cancelled']);
+
+            activity()
+                ->performedOn($title)
+                ->withProperties(['action' => 'cancelled', 'source' => 'billing_reversal'])
+                ->log('Título cancelado por estorno de faturamento');
+
+            // Estorno ≠ cancelamento do ciclo: volta a pending para poder faturar de novo (RN-AUD-03 / RN-FAT-01).
+            $cycle->update(['status' => 'pending']);
+
+            activity()
+                ->performedOn($cycle)
+                ->withProperties(['action' => 'billing_reversed', 'previous_title_id' => $title->id])
+                ->log('Faturamento estornado; ciclo disponível para nova cobrança');
+        });
+    }
+}

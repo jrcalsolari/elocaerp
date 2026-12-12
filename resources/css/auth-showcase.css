@@ -1,0 +1,119 @@
+/* Telas de autenticação — mesmo visual do site institucional (ERP Agêntico). */
+.auth-aurora {
+    position: absolute;
+    inset: -20%;
+    filter: blur(70px);
+    opacity: 0.7;
+}
+
+.auth-aurora span {
+    position: absolute;
+    border-radius: 9999px;
+    mix-blend-mode: screen;
+    animation: auth-aurora-drift 24s ease-in-out infinite alternate;
+}
+
+.auth-aurora span:nth-child(1) {
+    width: 44vw;
+    height: 44vw;
+    left: 18%;
+    top: 6%;
+    background: radial-gradient(circle, rgb(31 111 255 / 0.5), transparent 65%);
+}
+
+.auth-aurora span:nth-child(2) {
+    width: 36vw;
+    height: 36vw;
+    left: 40%;
+    top: 40%;
+    background: radial-gradient(circle, rgb(139 92 246 / 0.32), transparent 65%);
+    animation-duration: 30s;
+    animation-delay: -8s;
+}
+
+.auth-aurora span:nth-child(3) {
+    width: 30vw;
+    height: 30vw;
+    left: 70%;
+    top: 10%;
+    background: radial-gradient(circle, rgb(14 165 233 / 0.2), transparent 65%);
+    animation-duration: 34s;
+    animation-delay: -14s;
+}
+
+@keyframes auth-aurora-drift {
+    50% {
+        transform: translate3d(-6%, 4%, 0) scale(1.12);
+    }
+
+    100% {
+        transform: translate3d(5%, -5%, 0) scale(0.95);
+    }
+}
+
+.auth-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(rgb(148 163 184 / 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgb(148 163 184 / 0.06) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 70% 60% at 35% 45%, #000 25%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 70% 60% at 35% 45%, #000 25%, transparent 75%);
+}
+
+.auth-live-dot {
+    position: relative;
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background: #34d399;
+}
+
+.auth-live-dot::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: inherit;
+    border: 1px solid #34d399;
+    animation: auth-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes auth-ping {
+    0% {
+        transform: scale(0.6);
+        opacity: 0.9;
+    }
+
+    100% {
+        transform: scale(1.8);
+        opacity: 0;
+    }
+}
+
+.auth-progress {
+    animation: auth-progress 6s linear forwards;
+}
+
+@keyframes auth-progress {
+    from {
+        width: 0;
+    }
+
+    to {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-aurora span,
+    .auth-live-dot::after {
+        animation: none;
+    }
+
+    .auth-progress {
+        animation: none;
+        width: 100%;
+    }
+}

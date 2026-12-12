@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mdfeProc versao="3.00" xmlns="http://www.portalfiscal.inf.br/mdfe">
+  <MDFe>
+    <infMDFe Id="MDFe35240814200166000187580010000000021234567890">
+      <ide>
+        <cUF>35</cUF>
+        <nMDF>2</nMDF>
+        <serie>1</serie>
+        <dhEmi>2024-08-02T08:00:00-03:00</dhEmi>
+        <mod>58</mod>
+      </ide>
+      <emit>
+        <CNPJ>72708896008</CNPJ>
+        <xNome>Filial Emitente MDF-e</xNome>
+      </emit>
+      <infDoc>
+        <infNFe>
+          <chNFe>35240814200166000187550010000000011234567890</chNFe>
+        </infNFe>
+        <infNFe>
+          <chNFe>35240814200166000187550010000000021234567891</chNFe>
+        </infNFe>
+      </infDoc>
+    </infMDFe>
+  </MDFe>
+</mdfeProc>

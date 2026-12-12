@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Services\Operation;
+
+use App\Enums\CommercialDocumentStatus;
+use App\Enums\CommercialDocumentType;
+use App\Models\CommercialDocument;
+use App\Services\Fiscal\NfeDanfeService;
+use App\Support\Http\LambdaPayload;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Response;
+
+class SaleNfeDanfeDeliveryService
+{
+    public function __construct(
+        private readonly SaleNfePreviewService $preview,
+        private readonly NfeDanfeService $danfe,
+        private readonly LambdaPayload $payload,
+    ) {}
+
+    public function danfeResponse(CommercialDocument $commercialDocument): Response
+    {
+        $this->assertSale($commercialDocument);
+
+        $authorized = $this->preview->authorizedNfe($commercialDocument);
+
+        if ($authorized) {
+            if (blank($authorized->xml_content)) {
+                return $this->plainFailure('A NF-e autorizada não possui XML.');
+            }
+
+            return $this->danfe->toResponse($authorized);
+        }
+
+        try {
+            $xml = $this->preview->previewXml($commercialDocument);
+        } catch (ValidationException $exception) {
+            return $this->plainFailure($this->validationMessage($exception));
+        } catch (InvalidArgumentException $exception) {
+            return $this->plainFailure($exception->getMessage());
+        }
+
+        try {
+            $pdf = $this->danfe->renderXml($xml);
+        } catch (InvalidArgumentException $exception) {
+            return $this->plainFailure($exception->getMessage());
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return $this->plainFailure('Não foi possível gerar a pré-NF-e.');
+        }
+
+        $filename = 'pre-nfe-'.$this->fileSlug($commercialDocument).'.pdf';
+
+        return $this->danfe->inlinePdf($pdf, $filename);
+    }
+
+    public function xmlResponse(CommercialDocument $commercialDocument): Response
+    {
+        $this->assertSale($commercialDocument);
+
+        $authorized = $this->preview->authorizedNfe($commercialDocument);
+
+        if ($authorized) {
+            if (blank($authorized->xml_content)) {
+                return $this->plainFailure('A NF-e autorizada não possui XML.');
+            }
+
+            $filename = 'nfe-'.($authorized->access_key ?: $this->fileSlug($commercialDocument)).'.xml';
+
+            return $this->xmlDownload($this->danfe->xmlForDelivery($authorized), $filename);
+        }
+
+        try {
+            $xml = $this->preview->previewXml($commercialDocument);
+        } catch (ValidationException $exception) {
+            return $this->plainFailure($this->validationMessage($exception));
+        } catch (InvalidArgumentException $exception) {
+            return $this->plainFailure($exception->getMessage());
+        }
+
+        return $this->xmlDownload($xml, 'pre-nfe-'.$this->fileSlug($commercialDocument).'.xml');
+    }
+
+    private function assertSale(CommercialDocument $commercialDocument): void
+    {
+        if ($commercialDocument->type !== CommercialDocumentType::Sale) {
+            abort(404);
+        }
+    }
+
+    private function xmlDownload(string $xml, string $filename): Response
+    {
+        $safe = str_replace(['"', "\r", "\n"], '', $filename);
+
+        return $this->payload->fromContents($xml, $safe, 'application/xml; charset=UTF-8');
+    }
+
+    private function plainFailure(string $message): Response
+    {
+        return response($message, 422, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+        ]);
+    }
+
+    private function validationMessage(ValidationException $exception): string
+    {
+        return collect($exception->errors())->flatten()->unique()->implode(' ')
+            ?: 'Não foi possível gerar a NF-e.';
+    }
+
+    private function fileSlug(CommercialDocument $sale): string
+    {
+        $slug = preg_replace('/[^A-Za-z0-9._-]/', '-', (string) ($sale->number ?: $sale->id)) ?: $sale->id;
+
+        return trim($slug, '-') ?: (string) $sale->id;
+    }
+
+    public function canOfferDanfe(CommercialDocument $sale): bool
+    {
+        if ($sale->type !== CommercialDocumentType::Sale) {
+            return false;
+        }
+
+        $status = $sale->status instanceof CommercialDocumentStatus
+            ? $sale->status
+            : CommercialDocumentStatus::tryFrom((string) $sale->status);
+
+        if ($status === CommercialDocumentStatus::Cancelled) {
+            return false;
+        }
+
+        if ($this->preview->authorizedNfe($sale)) {
+            return true;
+        }
+
+        $sale->loadMissing('items');
+
+        return $sale->items->isNotEmpty();
+    }
+}
