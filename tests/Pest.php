@@ -2,7 +2,10 @@
 
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Tests\LightTestCase;
+use Tests\Support\TestingPrerequisites;
 use Tests\TestCase;
+
+TestingPrerequisites::prepareFilesystem();
 
 pest()->extend(TestCase::class)
     ->in('Feature', 'Browser')
