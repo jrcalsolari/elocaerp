@@ -237,6 +237,7 @@ class SaleReturnController extends Controller
             'paymentMethods' => PaymentMethod::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
             'partners' => Partner::query()->where('is_client', true)->orderBy('name')->limit(50)->get(['id', 'name']),
             'prefillSaleId' => $request->input('source_sale_id'),
+            'pdvSession' => app(SaleReturnService::class)->presentOpenPdvSession($request->input('pdv_session_id')),
             'saleSearchTqlSchema' => $saleSearchTql['tqlSchema'],
             'saleSearchFieldLabels' => $saleSearchTql['fieldLabels'],
             'saleSearchFilters' => $saleSearchTql['filters'],

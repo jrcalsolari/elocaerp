@@ -411,3 +411,39 @@ test('QA2-FIN-008 e QA2-COM-062: tela da devolução mostra o abatimento no a re
         ->and($panel)->toContain('title="Abatimento no a receber da venda"')
         ->and($panel)->toContain('saleNfe && record.status !== \'cancelled\'');
 });
+
+test('QA2-COM-065: modal de pagamento do PDV não mostra troco sem dinheiro e manda o valor da forma única', function () {
+    $modal = file_get_contents(resource_path('js/Pages/Platform/Pdv/Partials/PdvPaymentModal.jsx'));
+
+    expect($modal)->toContain('const changeWithoutCash = change > round2(cashPaid) + 0.009;')
+        ->and($modal)->toContain('disabled={remaining > 0.009 || changeWithoutCash}')
+        ->and($modal)->toContain('payments: [ctx.payments[0]],')
+        ->and($modal)->toContain('o troco só pode sair do dinheiro');
+});
+
+test('QA2-X-026: resumo das operações de caixa mostra reforços e reembolsos', function () {
+    $panel = file_get_contents(resource_path('js/Pages/Platform/Pdv/Partials/CashOperationsPanel.jsx'));
+
+    expect($panel)->toContain('label="Reforços" value={formatMoney(Number(sections.supply?.total ?? 0))}')
+        ->and($panel)->toContain('sections.returns?.paid');
+});
+
+test('QA2-X-028, X-029 e X-030: painel da locação trava a transição, sugere o passo do contrato e só mostra o bloqueio do cancelamento ao pedir', function () {
+    $panel = file_get_contents(resource_path('js/Pages/Commercial/Documents/Partials/RentalShowPanel.jsx'));
+
+    expect($panel)->toContain('if (transitioningRef.current) {')
+        ->and($panel)->toContain('disabled: transitioning, onClick: () => handleTransition(heroPrimaryTransition.value)')
+        ->and($panel)->toContain('suggestedTransition = null,')
+        ->and($panel)->toContain(': contractStep;')
+        ->and($panel)->not->toContain('<FormAlert tone="warning">{assessmentBlockReason}</FormAlert>')
+        ->and($panel)->toContain("key: 'cancel-blocked',")
+        ->and($panel)->toContain('onClick: () => setCancelBlockMessage(assessmentBlockReason),');
+});
+
+test('QA2-COM-071 e QA2-COM-073: painel da locação usa o snapshot do cliente e o retorno mostra o erro da data', function () {
+    $panel = file_get_contents(resource_path('js/Pages/Commercial/Documents/Partials/RentalShowPanel.jsx'));
+    $form = file_get_contents(resource_path('js/Pages/Operation/RentalReturns/Partials/RentalReturnCreateForm.jsx'));
+
+    expect($panel)->toContain('customerSnapshot?.name ?? customerParty?.partner?.name')
+        ->and($form)->toContain('{errors.returned_at && (');
+});

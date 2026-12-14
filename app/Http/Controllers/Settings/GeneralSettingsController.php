@@ -31,6 +31,7 @@ class GeneralSettingsController extends Controller
     ): Response {
         $rentalAssetSelection = $tenantSettings->rentalAssetSelection();
         $logisticsServiceOrder = $tenantSettings->logisticsServiceOrderSettings();
+        $rentalBilling = $tenantSettings->rentalBillingSettings();
 
         return Inertia::render('Settings/General/Index', [
             'settings' => [
@@ -44,6 +45,8 @@ class GeneralSettingsController extends Controller
                 'shipment_service_order_grouping' => $logisticsServiceOrder['shipment_grouping'],
                 'rental_return_service_order_mode' => $logisticsServiceOrder['rental_return_mode'],
                 'rental_return_service_order_grouping' => $logisticsServiceOrder['rental_return_grouping'],
+                'rental_billing_period_model' => $rentalBilling['period_model'],
+                'rental_renewal_mode' => $rentalBilling['renewal_mode'],
             ],
             'mailSettings' => $mailSettings->all(),
             'notificationSettings' => $notificationSettings->all(),
@@ -112,6 +115,13 @@ class GeneralSettingsController extends Controller
                 'rental_return_mode' => $validated['rental_return_service_order_mode'] ?? null,
                 'rental_return_grouping' => $validated['rental_return_service_order_grouping'] ?? null,
             ]);
+        }
+
+        if ($request->filled('rental_billing_period_model') || $request->filled('rental_renewal_mode')) {
+            $tenantSettings->syncRentalBillingSettings(array_filter([
+                'period_model' => $validated['rental_billing_period_model'] ?? null,
+                'renewal_mode' => $validated['rental_renewal_mode'] ?? null,
+            ], fn ($value) => $value !== null));
         }
 
         if ($request->has('auto_emit_sale_nfe_mode') || $request->has('auto_emit_service_order_nfse_mode')) {

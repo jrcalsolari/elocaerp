@@ -14,7 +14,7 @@ import ModuleTabsShell from '@/Components/ModuleTabsShell';
 import PurchaseFiscalSummary from '@/Pages/Operation/Purchases/Partials/PurchaseFiscalSummary';
 import { fiscalDocumentStatusLabels, fiscalDocumentStatusTones, fiscalDocumentTypeLabels } from '@/config/constants';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
-import { canPrintFiscalDanfe } from '@/utils/fiscalDocument';
+import { canDownloadFiscalXml, canPrintFiscalDanfe, downloadFiscalXml } from '@/utils/fiscalDocument';
 import {
     commercialDocumentActionLabel,
     commercialDocumentOriginFieldLabel,
@@ -169,7 +169,8 @@ export default function FiscalDocumentShowPanel({ fiscalDocument, canPrintDanfe 
                 ].filter(Boolean)}
                 actions={[
                     { key: 'ai', element: <OpenFiscalRejectionAiButton fiscalDocument={fiscalDocument} /> },
-                    showDanfe && { key: 'danfe', label: 'Imprimir DANFE', icon: 'file-pdf', variant: 'primary', onClick: openDanfe },
+                    showDanfe && { key: 'danfe', label: fiscalDocument.type === 'nfce' ? 'Imprimir DANFE NFC-e' : 'Imprimir DANFE', icon: 'file-pdf', variant: 'primary', onClick: openDanfe },
+                    canDownloadFiscalXml(fiscalDocument) && { key: 'xml', label: 'Baixar XML', icon: 'file-code', onClick: () => downloadFiscalXml(fiscalDocument.id) },
                     originDocument && originActionLabel && {
                         key: 'origin',
                         label: originActionLabel,

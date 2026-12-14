@@ -38,6 +38,7 @@ export function SaleReturnCreateForm({
     saleSearchFilters = {},
     prefillSaleId = null,
     prefillSale = null,
+    pdvSession = null,
     relationKey = null,
     onCancel,
     cancelHref,
@@ -52,6 +53,8 @@ export function SaleReturnCreateForm({
 
     const form = useForm({
         source_sale_id: prefillSaleId ?? '',
+        // QA2-FIN-012: devolução aberta pelo PDV fica no caixa aberto (o reembolso em dinheiro sai da gaveta).
+        pdv_session_id: pdvSession?.id ?? null,
         is_exchange: false,
         warehouse_id: warehouses[0]?.id ?? '',
         issue_date: toCalendarDateInput(),
@@ -65,6 +68,31 @@ export function SaleReturnCreateForm({
     });
 
     const { data, setData, processing, errors } = form;
+
+    /*
+     * QA2-FIN-012 (R12): o modal abre antes de o reload trazer o caixa do PDV (o `useForm` guarda só o valor
+     * inicial, nulo). O caixa que chega depois entra no envio, e o estorno sugere Dinheiro (venda de balcão).
+     */
+    useEffect(() => {
+        const sessionId = pdvSession?.id ?? null;
+
+        form.setData((current) => {
+            if (current.pdv_session_id === sessionId) {
+                return current;
+            }
+
+            const cash = sessionId
+                ? paymentMethods.find((method) => /dinheiro/i.test(method?.name ?? ''))
+                : null;
+
+            return {
+                ...current,
+                pdv_session_id: sessionId,
+                ...(cash ? { payment_method: cash.name } : {}),
+            };
+        });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pdvSession?.id]);
 
     const applyLoadedSale = (sale) => {
         const returnableItems = (sale.items ?? []).filter((item) => item.available_quantity > 0);
@@ -463,6 +491,11 @@ export function SaleReturnCreateForm({
                                     <CurrencyInput value={data.refund_amount} onChange={(e) => setData('refund_amount', e.target.value)} />
                                 </FormField>
                             </FormGrid>
+                            {pdvSession && (
+                                <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                                    Devolução pelo PDV: o estorno em dinheiro sai do {pdvSession.label} e entra nos reembolsos do caixa.
+                                </p>
+                            )}
                             {errors.payment_method && <p className="mt-2 text-sm text-red-600">{errors.payment_method}</p>}
                             {errors.refund_amount && <p className="mt-2 text-sm text-red-600">{errors.refund_amount}</p>}
                         </FormSection>

@@ -84,7 +84,7 @@ export default function CashOperationsPanel({ openSession, sessionSummary, onCan
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-6">
-            <div className="grid gap-4 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
                 <SummaryMetric
                     label="Saldo Dinheiro esperado"
                     value={formatMoney(sessionSummary?.expected_cash_balance)}
@@ -92,7 +92,10 @@ export default function CashOperationsPanel({ openSession, sessionSummary, onCan
                 {/* QA2-X-025: o resumo do backend vem por seção (received/total), não por forma de pagamento. */}
                 <SummaryMetric label="Abertura" value={formatMoney(Number(sections.opening?.total ?? 0) || Number(openSession?.opening_balance ?? 0))} />
                 <SummaryMetric label="Vendas (Dinheiro)" value={formatMoney(Number(sections.sales?.received ?? 0))} />
+                {/* QA2-X-026: todos os componentes do saldo esperado (abertura + vendas + reforços − sangrias − reembolsos). */}
+                <SummaryMetric label="Reforços" value={formatMoney(Number(sections.supply?.total ?? 0))} />
                 <SummaryMetric label="Sangrias" value={formatMoney(Number(sections.withdrawal?.total ?? 0))} />
+                <SummaryMetric label="Reembolsos (Dinheiro)" value={formatMoney(Number(sections.returns?.paid ?? 0))} />
             </div>
 
             <div className="rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-gray-700 dark:bg-gray-900">

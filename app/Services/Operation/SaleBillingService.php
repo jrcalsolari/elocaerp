@@ -192,7 +192,8 @@ class SaleBillingService
             return ['can_bill' => false, 'reason' => null, 'primary_fiscal' => null, 'finance_posted' => false, 'bill_action' => null];
         }
 
-        $fiscal = $this->serializeFiscal($this->primarySaleNfe($sale->loadMissing('fiscalDocuments')));
+        $fiscal = $this->serializeFiscal($this->primarySaleNfe($sale->loadMissing('fiscalDocuments'))
+            ?? $this->primaryPdvNfce($sale));
         $financePosted = $this->postingService->alreadyPosted($sale);
         // QA2-COM-056: o aviso e a trava de certificado usam a filial da venda, não a filial principal.
         $fiscalReadiness = app(FiscalEmissionReadinessService::class)->summaryForDocumentBranch($sale->branch_id);
@@ -202,9 +203,14 @@ class SaleBillingService
             $canBill = ! $this->isFullyBilled($sale);
             $reason = $canBill ? null : 'Venda já faturada.';
         } catch (InvalidArgumentException $exception) {
+            $pdvNfceAuthorized = filled($sale->pdv_session_id)
+                && ($fiscal['type'] ?? null) === FiscalDocumentType::Nfce->value
+                && ($fiscal['status'] ?? null) === 'authorized';
+
             return [
                 'can_bill' => false,
-                'reason' => $exception->getMessage(),
+                // QA2-COM-077: venda do PDV com NFC-e autorizada não tem pendência a avisar.
+                'reason' => $pdvNfceAuthorized ? null : $exception->getMessage(),
                 'primary_fiscal' => $fiscal,
                 'finance_posted' => $financePosted,
                 'bill_action' => null,
@@ -314,6 +320,22 @@ class SaleBillingService
             ->filter(fn (FiscalDocument $doc) => ($doc->type instanceof FiscalDocumentType ? $doc->type->value : (string) $doc->type) === FiscalDocumentType::Nfe->value)
             ->reject(fn (FiscalDocument $doc) => in_array((string) ($doc->status instanceof \BackedEnum ? $doc->status->value : $doc->status), ['cancelled'], true))
             ->sortByDesc('created_at')
+            ->first();
+    }
+
+    /**
+     * QA2-COM-077: a nota da venda do PDV é a NFC-e emitida no caixa (o painel mostra "NFC-e nº … autorizada").
+     */
+    private function primaryPdvNfce(CommercialDocument $sale): ?FiscalDocument
+    {
+        if (! filled($sale->pdv_session_id)) {
+            return null;
+        }
+
+        return $sale->fiscalDocuments
+            ->filter(fn (FiscalDocument $doc) => ($doc->type instanceof FiscalDocumentType ? $doc->type->value : (string) $doc->type) === FiscalDocumentType::Nfce->value)
+            ->reject(fn (FiscalDocument $doc) => in_array((string) ($doc->status instanceof \BackedEnum ? $doc->status->value : $doc->status), ['cancelled'], true))
+            ->sortByDesc(fn (FiscalDocument $doc) => [$doc->status === 'authorized' ? 1 : 0, $doc->created_at?->getTimestamp() ?? 0])
             ->first();
     }
 

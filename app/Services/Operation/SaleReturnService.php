@@ -7,10 +7,12 @@ use App\Enums\CommercialDocumentType;
 use App\Enums\FinancialTitleType;
 use App\Enums\FiscalDocumentType;
 use App\Enums\StockMovementTrack;
+use App\Models\Asset;
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentItem;
 use App\Models\FinancialTitle;
 use App\Models\FiscalDocument;
+use App\Models\PdvCashSession;
 use App\Models\Product;
 use App\Models\StockBalance;
 use App\Models\StockMovement;
@@ -48,6 +50,7 @@ class SaleReturnService
         private readonly SettlementService $settlementService,
         private readonly StockLedger $stockLedger,
         private readonly SaleService $saleService,
+        private readonly SaleFleetAssetService $saleFleetAssetService,
     ) {}
 
     public function findSale(string $query): ?CommercialDocument
@@ -286,6 +289,7 @@ class SaleReturnService
             }
 
             $this->assertSaleShipped($sourceSale);
+            $pdvSession = $this->resolveOpenPdvSession($data['pdv_session_id'] ?? null);
 
             $isExchange = (bool) ($data['is_exchange'] ?? false);
             $warehouseId = $data['warehouse_id'] ?? $sourceSale->warehouse_id;
@@ -327,6 +331,7 @@ class SaleReturnService
 
                 $returnDocumentItems[] = [
                     'product_id' => $saleItem->product_id,
+                    'asset_id' => $saleItem->asset_id,
                     'description' => $saleItem->description,
                     'quantity' => $quantity,
                     'unit_price' => $unitPrice,
@@ -395,6 +400,8 @@ class SaleReturnService
                 'branch_id' => $sourceSale->branch_id,
                 'warehouse_id' => $warehouseId,
                 'sales_channel_id' => $sourceSale->sales_channel_id,
+                // QA2-FIN-012: devolução feita no PDV fica no caixa aberto; o reembolso em dinheiro sai do esperado.
+                'pdv_session_id' => $pdvSession?->id,
                 'number' => $this->documentSequenceService->allocate(
                     CommercialDocumentType::SaleReturn->value,
                     $sourceSale->branch_id,
@@ -522,6 +529,8 @@ class SaleReturnService
             }
         }
 
+        array_push($violations, ...$this->saleFleetAssetService->returnReversalViolations($returnDocument));
+
         $exchangeSale = $this->exchangeSale($returnDocument);
 
         if ($exchangeSale !== null
@@ -558,6 +567,9 @@ class SaleReturnService
             );
         }
 
+        // QA2-COM-066: o bem da frota devolvido volta a vendido (a venda dele é refeita).
+        $this->saleFleetAssetService->reverseReturnToFleet($returnDocument, $reasonText);
+
         $this->restoreSaleReceivables($returnDocument);
         $this->reverseRefundSettlements($returnDocument, "Cancelamento da devolução {$number}: {$reasonText}");
 
@@ -589,6 +601,40 @@ class SaleReturnService
     /**
      * QA2-COM-061: recusa a devolução de venda que nunca teve saída (rascunho, pendente ou aprovada sem baixa).
      */
+    /**
+     * QA2-FIN-012: a devolução aberta pelo PDV vem com o caixa do operador; só um caixa aberto recebe o reembolso.
+     * Sem caixa (devolução fora do PDV) não há vínculo e o reembolso não mexe em caixa nenhum.
+     */
+    public function resolveOpenPdvSession(?string $sessionId): ?PdvCashSession
+    {
+        if (blank($sessionId)) {
+            return null;
+        }
+
+        $session = PdvCashSession::query()->find($sessionId);
+
+        if ($session === null || $session->status !== 'open') {
+            throw new InvalidArgumentException('O caixa do PDV desta devolução não está mais aberto. Abra o caixa e refaça a devolução pelo PDV.');
+        }
+
+        return $session;
+    }
+
+    /**
+     * @return array{id: string, label: string}|null
+     */
+    public function presentOpenPdvSession(?string $sessionId): ?array
+    {
+        $session = filled($sessionId)
+            ? PdvCashSession::query()->with('register:id,name')->where('status', 'open')->find($sessionId)
+            : null;
+
+        return $session === null ? null : [
+            'id' => $session->id,
+            'label' => $session->register?->name ?? 'Caixa do PDV',
+        ];
+    }
+
     protected function assertSaleShipped(CommercialDocument $sale): void
     {
         $shipped = array_sum($this->shippedQuantitiesBySaleItem($sale));
@@ -783,6 +829,17 @@ class SaleReturnService
         foreach ($items as $item) {
             if (empty($item['product_id'])) {
                 continue;
+            }
+
+            // QA2-COM-066: bem da frota volta ao pool de locação como o próprio bem, não ao pool de venda.
+            if (filled($item['asset_id'] ?? null)) {
+                $asset = Asset::query()->find($item['asset_id']);
+
+                if ($asset !== null) {
+                    $this->saleFleetAssetService->returnToFleet($returnDocument, $asset);
+
+                    continue;
+                }
             }
 
             $product = Product::query()->find($item['product_id']);

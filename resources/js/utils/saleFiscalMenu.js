@@ -1,5 +1,5 @@
 /** Ações já expostas no pedido (DANFE/XML no hero ou rotas da venda). */
-export const SALE_FISCAL_DUPLICATE_MENU_KEYS = new Set(['danfe', 'print']);
+export const SALE_FISCAL_DUPLICATE_MENU_KEYS = new Set(['danfe', 'print', 'xml']);
 
 /**
  * @param {Array<{ key: string }>} items

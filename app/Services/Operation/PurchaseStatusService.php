@@ -45,11 +45,12 @@ class PurchaseStatusService
 
         if (! $this->module()->allowsBaseTransition($fromStatus, $toStatus)) {
             // QA2-COM-060: mensagem com os nomes das situações (o controller devolve 422 em `status`).
-            throw new InvalidArgumentException(sprintf(
-                'Transição não permitida: %s → %s.',
-                $this->statusDefinitions->find(EntityType::Purchase, $fromStatus)?->label ?? $fromStatus,
-                $this->statusDefinitions->find(EntityType::Purchase, $toStatus)?->label ?? $toStatus,
-            ));
+            // QA2-X-027: nunca a chave crua; situação que a compra não tem recebe mensagem própria.
+            $toLabel = $this->statusLabel($toStatus);
+
+            throw new InvalidArgumentException($toLabel === null
+                ? 'Situação inexistente para compra.'
+                : sprintf('Transição não permitida: %s → %s.', $this->statusLabel($fromStatus) ?? $fromStatus, $toLabel));
         }
 
         if ($this->statusDefinitions->blocksEditing(EntityType::Purchase, $fromStatus)) {
@@ -199,6 +200,21 @@ class PurchaseStatusService
     /**
      * Transições: fonte única no módulo de situação (App\Support\Status\Modules).
      */
+    /**
+     * Nome da situação: o cadastrado em status_definitions, senão o da situação-base do módulo; null quando a
+     * compra não tem a situação.
+     */
+    private function statusLabel(string $status): ?string
+    {
+        $registered = $this->statusDefinitions->find(EntityType::Purchase, $status)?->label;
+
+        if (filled($registered)) {
+            return (string) $registered;
+        }
+
+        return $this->module()->baseState($status)?->label;
+    }
+
     private function module(): StatusModuleDefinition
     {
         return app(StatusModuleRegistry::class)->for(EntityType::Purchase);

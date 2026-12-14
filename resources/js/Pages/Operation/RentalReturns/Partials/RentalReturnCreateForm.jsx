@@ -285,6 +285,10 @@ export function RentalReturnCreateForm({
                                             value={data.returned_at}
                                             onChange={(e) => setData('returned_at', e.target.value)}
                                         />
+                                        {/* QA2-COM-073: data anterior ao envio é recusada no campo. */}
+                                        {errors.returned_at && (
+                                            <p className="mt-1 text-sm text-red-600">{errors.returned_at}</p>
+                                        )}
                                     </dd>
                                 </div>
                             </dl>

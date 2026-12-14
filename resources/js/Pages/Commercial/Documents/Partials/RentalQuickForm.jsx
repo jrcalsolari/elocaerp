@@ -57,11 +57,7 @@ const BILLING_FREQUENCY_OPTIONS = [
     { value: '7 days', label: 'A cada 7 dias' },
     { value: '15 days', label: 'A cada 15 dias' },
     { value: '20 days', label: 'A cada 20 dias' },
-    { value: '1 month', label: 'A cada 1 mês' },
-    { value: '2 months', label: 'A cada 2 meses' },
-    { value: '3 months', label: 'A cada 3 meses' },
-    { value: '6 months', label: 'A cada 6 meses' },
-    { value: '1 year', label: 'A cada 1 ano' },
+    { value: '1 month', label: 'A cada 30 dias' },
 ];
 
 const REPEAT_MODE_OPTIONS = [
@@ -94,6 +90,24 @@ function todayIso() {
 
 function addDaysIso(dateStr, days) {
     return addCalendarDays(dateStr, days);
+}
+
+// RN-REC-01 (decisão de 2026-12-14): ciclo de no máximo 30 dias; vence no dia seguinte ao fim do período.
+const BILLING_CYCLE_DAYS = { '1 day': 1, '7 days': 7, '15 days': 15, '20 days': 20 };
+
+function firstBillingDueIso(startDate, endDate, frequency) {
+    if (!startDate) {
+        return '';
+    }
+
+    const cycleDays = BILLING_CYCLE_DAYS[frequency] ?? 30;
+    let periodEnd = addDaysIso(startDate, cycleDays - 1);
+
+    if (endDate && endDate < periodEnd) {
+        periodEnd = endDate < startDate ? startDate : endDate;
+    }
+
+    return addDaysIso(periodEnd, 1);
 }
 
 function createEmptyItem() {
@@ -637,6 +651,19 @@ export function RentalQuickForm({
         };
     }, [data.partner_id, isEditing, setData]);
 
+    // O 1º vencimento sai do período (não é mais digitado): só acompanha início, fim e frequência.
+    useEffect(() => {
+        if (!isRental || !data.billing_next_due_date) {
+            return;
+        }
+
+        const computed = firstBillingDueIso(data.start_date, data.end_date, data.billing_frequency);
+
+        if (computed && computed !== data.billing_next_due_date) {
+            setData('billing_next_due_date', computed);
+        }
+    }, [isRental, data.start_date, data.end_date, data.billing_frequency, data.billing_next_due_date, setData]);
+
     useEffect(() => {
         if (!data.start_date || !data.end_date) {
             return;
@@ -1075,18 +1102,18 @@ export function RentalQuickForm({
                     >
                     <FormGrid>
                         <FormField
-                            label="Próximo vencimento"
+                            label="1º vencimento"
                             htmlFor="billing_next_due_date"
                             span={3}
-                            required
-                            hint="Os demais vencimentos serão gerados a partir desta data."
+                            hint="Calculado pelo período: ciclos de até 30 dias, cada um vence no dia seguinte ao fim; o último cobra só os dias usados."
                             error={errors.billing_next_due_date}
                         >
                             <TextInput
                                 id="billing_next_due_date"
                                 type="date"
                                 value={data.billing_next_due_date}
-                                onChange={(e) => setData('billing_next_due_date', e.target.value)}
+                                readOnly
+                                disabled
                             />
                         </FormField>
                         <FormField
@@ -1114,6 +1141,7 @@ export function RentalQuickForm({
                                 hasError={Boolean(errors.billing_frequency)}
                             />
                         </FormField>
+                        {!data.end_date ? (
                         <FormField label="Quantas vezes" htmlFor="billing_repeat_mode" span={3} required error={errors.billing_repeat_mode}>
                             <DropdownSelect
                                 id="billing_repeat_mode"
@@ -1123,7 +1151,8 @@ export function RentalQuickForm({
                                 hasError={Boolean(errors.billing_repeat_mode)}
                             />
                         </FormField>
-                        {data.billing_repeat_mode === 'until_date' ? (
+                        ) : null}
+                        {!data.end_date && data.billing_repeat_mode === 'until_date' ? (
                             <FormField label="Até" htmlFor="billing_repeat_until" span={3} required error={errors.billing_repeat_until}>
                                 <TextInput
                                     id="billing_repeat_until"
@@ -1133,7 +1162,7 @@ export function RentalQuickForm({
                                 />
                             </FormField>
                         ) : null}
-                        {data.billing_repeat_mode === 'count' ? (
+                        {!data.end_date && data.billing_repeat_mode === 'count' ? (
                             <FormField label="Nº de vezes" htmlFor="billing_repeat_count" span={3} required error={errors.billing_repeat_count}>
                                 <TextInput
                                     id="billing_repeat_count"

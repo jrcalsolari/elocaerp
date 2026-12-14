@@ -11,9 +11,11 @@ use App\Models\ReturnEntry;
 use App\Models\Shipment;
 use App\Models\Warehouse;
 use App\Services\Asset\AssetStateMachine;
+use App\Services\Fiscal\BillingCycleGeneratorService;
 use App\Services\Notifications\DomainNotificationDispatcher;
 use App\Services\Stock\StockLedger;
 use App\Support\ProductStockRules;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -59,6 +61,7 @@ class ReturnService
                 ->keyBy('id');
 
             $this->assertReturnableItems($items, $document);
+            $this->assertReturnDateAfterShipment($items, $document, $data['occurred_at'] ?? null);
 
             foreach ($items as $index => $item) {
                 $this->validateItem($item, $products->get($item['product_id'] ?? null), $warehouse, $index);
@@ -94,6 +97,8 @@ class ReturnService
 
             if ($document !== null) {
                 $this->operationalStatus->syncFromPhysicalMovements($document->fresh());
+                // RN-REC-07/08: o retorno de tudo fecha o período (modelo saída → volta) e os ciclos não faturados acompanham.
+                app(BillingCycleGeneratorService::class)->rebuildRentalCycles($document->fresh(), 'Ciclos de cobrança recalculados pelo retorno');
             }
 
             $return = $return->fresh('items');
@@ -122,6 +127,63 @@ class ReturnService
     /**
      * @param  list<array<string, mixed>>  $items
      */
+    /**
+     * QA2-COM-073: a data do retorno não pode ser anterior ao envio do item (bem: o último envio dele nesta locação;
+     * quantitativo: o primeiro envio do produto). A data marca o fim da posse e da cobrança (RN-REC-07).
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     *
+     * @throws ValidationException
+     */
+    protected function assertReturnDateAfterShipment(array $items, ?CommercialDocument $document, mixed $occurredAt): void
+    {
+        if ($document === null || blank($occurredAt)) {
+            return;
+        }
+
+        $returnDay = Carbon::parse($occurredAt)->startOfDay();
+        $shipments = Shipment::query()
+            ->where('origin_document_id', $document->id)
+            ->physicallyDispatched()
+            ->whereNotNull('occurred_at')
+            ->with('items:id,commercial_document_id,product_id,asset_id')
+            ->get(['id', 'occurred_at']);
+
+        $latestShipment = null;
+
+        foreach ($items as $item) {
+            $productId = (string) ($item['product_id'] ?? '');
+            $assetId = filled($item['asset_id'] ?? null) ? (string) $item['asset_id'] : null;
+
+            $dates = $shipments
+                ->filter(fn (Shipment $shipment) => $shipment->items->contains(
+                    fn ($line) => $assetId !== null
+                        ? (string) $line->asset_id === $assetId
+                        : (string) $line->product_id === $productId && blank($line->asset_id),
+                ))
+                ->map(fn (Shipment $shipment) => Carbon::parse($shipment->occurred_at)->startOfDay());
+
+            if ($dates->isEmpty()) {
+                continue;
+            }
+
+            $shippedOn = $assetId !== null ? $dates->max() : $dates->min();
+
+            if ($latestShipment === null || $shippedOn->greaterThan($latestShipment)) {
+                $latestShipment = $shippedOn;
+            }
+        }
+
+        if ($latestShipment !== null && $returnDay->lessThan($latestShipment)) {
+            throw ValidationException::withMessages([
+                'returned_at' => sprintf(
+                    'A data do retorno não pode ser anterior ao envio (%s).',
+                    $latestShipment->format('d/m/Y'),
+                ),
+            ]);
+        }
+    }
+
     protected function assertReturnableItems(array $items, ?CommercialDocument $document): void
     {
         if ($document === null) {

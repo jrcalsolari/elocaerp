@@ -19,6 +19,7 @@ class StoreSaleReturnRequest extends FormRequest
     {
         return [
             'source_sale_id' => ['required', 'exists:commercial_documents,id'],
+            'pdv_session_id' => ['nullable', 'string', 'exists:pdv_cash_sessions,id'],
             'is_exchange' => ['required', 'boolean'],
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'issue_date' => ['nullable', 'date'],

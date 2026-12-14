@@ -155,6 +155,15 @@ class FiscalDocumentController extends Controller
         return $danfeService->toResponse($fiscalDocument);
     }
 
+    public function xml(FiscalDocument $fiscalDocument, NfeDanfeService $danfeService): \Symfony\Component\HttpFoundation\Response
+    {
+        try {
+            return $danfeService->xmlResponse($fiscalDocument);
+        } catch (\InvalidArgumentException $exception) {
+            return response($exception->getMessage(), 422, ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+    }
+
     public function print(
         FiscalDocument $fiscalDocument,
         NfeDanfeService $danfeService,

@@ -412,7 +412,19 @@ class CommercialDocumentConversionService
      */
     private function lockSourceForConversion(CommercialDocument $source): CommercialDocument
     {
-        return CommercialDocument::query()->whereKey($source->getKey())->lockForUpdate()->firstOrFail();
+        $locked = CommercialDocument::query()->whereKey($source->getKey())->lockForUpdate()->firstOrFail();
+
+        // QA2-COM-070: a locação gerada relê o saldo livre; os produtos são travados antes de qualquer leitura comum,
+        // para a leitura consistente da transação já enxergar as locações que acabaram de ser gravadas.
+        app(RentalAvailabilityGuard::class)->lockProducts(
+            CommercialDocumentItem::query()
+                ->where('commercial_document_id', $locked->getKey())
+                ->whereNotNull('product_id')
+                ->lockForUpdate()
+                ->pluck('product_id'),
+        );
+
+        return $locked;
     }
 
     private function assertNotConverted(CommercialDocument $source): void

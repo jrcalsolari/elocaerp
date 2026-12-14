@@ -23,6 +23,7 @@ use App\Services\Organization\DocumentSequenceService;
 use App\Services\Organization\TenantSettingService;
 use App\Support\Partner\InactivePartnerGuard;
 use App\Support\ProductStockRules;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -48,6 +49,9 @@ class RentalService
         InactivePartnerGuard::assertActive($data['partner_id'] ?? null);
 
         return DB::transaction(function () use ($data) {
+            // QA2-COM-070: trava os produtos e relê o saldo livre dentro da transação que grava os compromissos.
+            app(RentalAvailabilityGuard::class)->assertCanSaveLocked($data);
+
             if (isset($data['items']) && is_array($data['items'])) {
                 $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Rental, $data['price_table_id'] ?? null, $data['start_date'] ?? null, $data['end_date'] ?? null, $data['start_date'] ?? $data['issue_date'] ?? null);
             }
@@ -55,6 +59,8 @@ class RentalService
             $data = $this->withDefaultBillingSchedule($data);
             $items = $data['items'] ?? [];
             [$metadata, $documentData] = $this->prepareRentalPayload($data);
+            // QA2-COM-080: o modelo de cobrança da empresa fica gravado no contrato; mudar a configuração depois não retroage.
+            $metadata[BillingCycleGeneratorService::BILLING_MODEL_METADATA_KEY] = $this->billingCycleGenerator->currentPeriodModel();
             $subtotal = $this->calculateSubtotal($items, $data);
             $surcharge = (float) ($data['surcharge_amount'] ?? 0);
             $discount = (float) ($documentData['discount'] ?? 0);
@@ -114,6 +120,8 @@ class RentalService
         );
 
         return DB::transaction(function () use ($doc, $data) {
+            app(RentalAvailabilityGuard::class)->assertCanSaveLocked($data, $doc);
+
             if (isset($data['items']) && is_array($data['items'])) {
                 $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Rental, $data['price_table_id'] ?? null, $data['start_date'] ?? null, $data['end_date'] ?? null, $data['start_date'] ?? $data['issue_date'] ?? null);
             }
@@ -159,6 +167,9 @@ class RentalService
                 'billing_repeat_mode' => 'forever',
                 ...array_filter($schedule, fn ($value) => $value !== null && $value !== ''),
             ];
+
+            // O vencimento informado só liga a cobrança: os ciclos seguem o período cobrável (RN-REC-01/06/07).
+            $metadata['billing_next_due_date'] ??= $doc->start_date?->toDateString() ?? now()->toDateString();
 
             $doc->update(['metadata' => $metadata]);
             $this->syncBillingCycles($doc->fresh(), $metadata, false);
@@ -214,8 +225,13 @@ class RentalService
             return;
         }
 
-        $doc->billingCycles()->delete();
-        $this->syncBillingCycles($doc, $metadata, false);
+        if (($metadata['operation_type'] ?? 'rental') !== 'rental' || empty($metadata['billing_next_due_date'])) {
+            $doc->billingCycles()->delete();
+
+            return;
+        }
+
+        $this->billingCycleGenerator->rebuildRentalCycles($doc, 'Ciclos de cobrança recalculados pela edição');
     }
 
     /**
@@ -453,6 +469,13 @@ class RentalService
             ]);
         }
 
+        // QA2-COM-072: renovar não é só mudar a situação (prendia a locação em "Em renovação").
+        if ($to === 'renewing') {
+            throw ValidationException::withMessages([
+                'status' => 'Use Renovar e informe a nova data de fim da locação.',
+            ]);
+        }
+
         if ($to === 'completed') {
             $inPossession = (float) app(RentalOperationalStatusService::class)->progress($doc)['in_possession'];
 
@@ -476,6 +499,142 @@ class RentalService
 
             return $updated;
         });
+    }
+
+    /** Situações em que a locação pode ser renovada ("Em renovação" fica para destravar as antigas). */
+    public const RENEWABLE_STATUSES = ['active', 'partially_shipped', 'partially_returned', 'renewing'];
+
+    public function canRenew(CommercialDocument $doc): bool
+    {
+        $status = $doc->status instanceof CommercialDocumentStatus ? $doc->status->value : (string) $doc->status;
+
+        return $doc->type === CommercialDocumentType::Rental && in_array($status, self::RENEWABLE_STATUSES, true);
+    }
+
+    /**
+     * QA2-COM-072 (RN-REC-02 a 05, decisão de 2026-12-14): prorroga a locação até a nova data de fim.
+     * O modo vem da configuração da empresa: estender a data ou registrar um termo aditivo numerado (que guarda os
+     * termos do contrato assinado em `metadata.original_contract`, sem sobrescrevê-los). O valor do período renovado
+     * é o informado ou, sem ele, o valor diário do contrato vezes os dias acrescidos. Os compromissos de reserva e os
+     * ciclos ainda não faturados acompanham a nova data; a locação volta a Ativo se estava "Em renovação".
+     */
+    public function renew(CommercialDocument $doc, string $newEndDate, ?float $extensionAmount = null, ?string $notes = null): CommercialDocument
+    {
+        if (! $this->canRenew($doc)) {
+            throw ValidationException::withMessages([
+                'end_date' => 'Só locação em andamento (Ativo, parcialmente enviada ou retornada) pode ser renovada.',
+            ]);
+        }
+
+        $newEnd = CarbonImmutable::parse($newEndDate)->startOfDay();
+        $currentEnd = $doc->end_date ? CarbonImmutable::parse($doc->end_date)->startOfDay() : null;
+        $reference = $currentEnd ?? CarbonImmutable::parse($doc->start_date ?? now())->startOfDay();
+
+        if ($newEnd->lte($reference)) {
+            throw ValidationException::withMessages([
+                'end_date' => 'A nova data de fim deve ser posterior a '.$reference->format('d/m/Y').'.',
+            ]);
+        }
+
+        if ($extensionAmount !== null && $extensionAmount < 0) {
+            throw ValidationException::withMessages(['amount' => 'O valor do período renovado não pode ser negativo.']);
+        }
+
+        $this->assertRenewalAvailability($doc, $reference->addDay()->toDateString(), $newEnd->toDateString());
+
+        return DB::transaction(function () use ($doc, $newEnd, $currentEnd, $reference, $extensionAmount, $notes) {
+            $locked = CommercialDocument::query()->whereKey($doc->id)->lockForUpdate()->firstOrFail();
+            $mode = app(TenantSettingService::class)->rentalBillingSettings()['renewal_mode'];
+            $addedDays = $reference->diffInDays($newEnd) + ($currentEnd === null ? 1 : 0);
+            $amount = round($extensionAmount ?? $this->billingCycleGenerator->contractDailyRate($locked) * $addedDays, 2);
+            $metadata = (array) ($locked->metadata ?? []);
+            $renewals = (array) ($metadata['renewals'] ?? []);
+
+            $entry = [
+                'mode' => $mode,
+                'previous_end_date' => $currentEnd?->toDateString(),
+                'new_end_date' => $newEnd->toDateString(),
+                'added_days' => $addedDays,
+                'previous_total' => round((float) $locked->total, 2),
+                'extension_amount' => $amount,
+                'new_total' => round((float) $locked->total + $amount, 2),
+                'amount_informed' => $extensionAmount !== null,
+                'notes' => filled($notes) ? trim((string) $notes) : null,
+                'renewed_at' => now()->toIso8601String(),
+                'renewed_by' => auth()->id(),
+            ];
+
+            if ($mode === TenantSettingService::RENTAL_RENEWAL_ADDENDUM) {
+                $metadata['original_contract'] ??= [
+                    'start_date' => $locked->start_date?->toDateString(),
+                    'end_date' => $currentEnd?->toDateString(),
+                    'subtotal' => round((float) $locked->subtotal, 2),
+                    'total' => round((float) $locked->total, 2),
+                    'captured_at' => now()->toIso8601String(),
+                ];
+                $entry['addendum_number'] = collect($renewals)->where('mode', TenantSettingService::RENTAL_RENEWAL_ADDENDUM)->count() + 1;
+            }
+
+            $metadata['renewals'] = [...$renewals, $entry];
+
+            $locked->update([
+                'end_date' => $newEnd->toDateString(),
+                'subtotal' => round((float) $locked->subtotal + $amount, 2),
+                'total' => $entry['new_total'],
+                'metadata' => $metadata,
+            ]);
+
+            $locked->commitments()
+                ->whereNotIn('status', ['cancelled', 'completed'])
+                ->where(function ($query) use ($currentEnd) {
+                    $currentEnd === null
+                        ? $query->whereNull('end_date')
+                        : $query->whereNull('end_date')->orWhereDate('end_date', $currentEnd->toDateString());
+                })
+                ->update(['end_date' => $newEnd->toDateString()]);
+
+            $status = $locked->status instanceof CommercialDocumentStatus ? $locked->status->value : (string) $locked->status;
+
+            if ($status === 'renewing') {
+                $locked = $this->stateMachine->transition($locked, 'active');
+            }
+
+            activity()
+                ->performedOn($locked)
+                ->withProperties($entry)
+                ->log(isset($entry['addendum_number'])
+                    ? "Termo aditivo nº {$entry['addendum_number']}: locação prorrogada até {$newEnd->format('d/m/Y')}"
+                    : "Locação renovada até {$newEnd->format('d/m/Y')}");
+
+            $this->billingCycleGenerator->rebuildRentalCycles($locked->fresh(), 'Ciclos de cobrança recalculados pela renovação');
+
+            return $locked->fresh(['items', 'parties', 'commitments', 'billingCycles']);
+        });
+    }
+
+    /**
+     * O período acrescido precisa de saldo livre para os mesmos itens (outro contrato pode ter reservado o equipamento).
+     */
+    private function assertRenewalAvailability(CommercialDocument $doc, string $from, string $to): void
+    {
+        $doc->loadMissing('items.product');
+
+        $items = $doc->items
+            ->map(fn ($item) => [
+                'product_id' => (string) $item->product_id,
+                'quantity' => (float) $item->quantity,
+                'is_service' => (bool) ($item->product?->is_service ?? false),
+            ])
+            ->values()
+            ->all();
+
+        $violations = app(RentalAvailabilityGuard::class)->violations($items, $from, $to, $doc->warehouse_id, $doc);
+
+        if ($violations !== []) {
+            throw ValidationException::withMessages([
+                'end_date' => 'Sem saldo livre para renovar até a nova data: '.collect($violations)->first(),
+            ]);
+        }
     }
 
     /**

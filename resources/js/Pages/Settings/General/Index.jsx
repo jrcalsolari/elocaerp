@@ -80,6 +80,18 @@ const nfceModeOptions = [
     { value: '1', label: 'Confirmar antes de emitir' },
 ];
 
+// RN-REC-06/07 (decisão de 2026-12-14): início e fim da cobrança da locação.
+const rentalBillingPeriodOptions = [
+    { value: 'contract', label: 'Datas do contrato (do início ao fim da vigência)' },
+    { value: 'shipment_return', label: 'Saída até a volta (do envio ao retorno real)' },
+];
+
+// RN-REC-02 a 05: o que "Renovar" faz na locação.
+const rentalRenewalModeOptions = [
+    { value: 'extend', label: 'Estender a data de fim do contrato' },
+    { value: 'addendum', label: 'Gerar termo aditivo (o contrato assinado fica preservado)' },
+];
+
 const serviceOrderModeOptions = [
     { value: 'off', label: 'Não gerar' },
     { value: 'manual', label: 'Ação manual' },
@@ -120,6 +132,8 @@ export default function Index({
         shipment_service_order_grouping: settings.shipment_service_order_grouping ?? 'all',
         rental_return_service_order_mode: settings.rental_return_service_order_mode ?? 'off',
         rental_return_service_order_grouping: settings.rental_return_service_order_grouping ?? 'all',
+        rental_billing_period_model: settings.rental_billing_period_model ?? 'contract',
+        rental_renewal_mode: settings.rental_renewal_mode ?? 'extend',
         auto_emit_sale_nfe_mode: visibleFiscalEmitMode(fiscalSettings.auto_emit_sale_nfe_mode),
         auto_emit_service_order_nfse_mode: visibleFiscalEmitMode(fiscalSettings.auto_emit_service_order_nfse_mode),
         smtp_host: mailSettings.smtp_host ?? '',
@@ -203,6 +217,8 @@ export default function Index({
             shipment_service_order_grouping: payload.shipment_service_order_grouping,
             rental_return_service_order_mode: payload.rental_return_service_order_mode,
             rental_return_service_order_grouping: payload.rental_return_service_order_grouping,
+            rental_billing_period_model: payload.rental_billing_period_model,
+            rental_renewal_mode: payload.rental_renewal_mode,
         }));
         form.put(route('settings.general.update'), { preserveScroll: true });
     };
@@ -627,6 +643,46 @@ export default function Index({
                                             </span>
                                         </label>
                                     ) : null}
+                                </div>
+                            </FormSection>
+                            <FormSection
+                                title="Cobrança e renovação"
+                                description="Os ciclos de cobrança têm no máximo 30 dias; o último cobra só os dias usados, pelo valor diário do contrato."
+                                className="mt-6"
+                            >
+                                <div className="grid gap-6 lg:grid-cols-2">
+                                    <div>
+                                        <InputLabel htmlFor="rental_billing_period_model" value="Período cobrado" />
+                                        <Select
+                                            id="rental_billing_period_model"
+                                            className="mt-1 block w-full"
+                                            value={form.data.rental_billing_period_model}
+                                            onChange={(e) => form.setData('rental_billing_period_model', e.target.value)}
+                                        >
+                                            {rentalBillingPeriodOptions.map((option) => (
+                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                            ))}
+                                        </Select>
+                                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                            Envio e retorno recalculam os ciclos ainda não faturados; ciclo faturado não muda.
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <InputLabel htmlFor="rental_renewal_mode" value="Ao renovar" />
+                                        <Select
+                                            id="rental_renewal_mode"
+                                            className="mt-1 block w-full"
+                                            value={form.data.rental_renewal_mode}
+                                            onChange={(e) => form.setData('rental_renewal_mode', e.target.value)}
+                                        >
+                                            {rentalRenewalModeOptions.map((option) => (
+                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                            ))}
+                                        </Select>
+                                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                            A renovação pede a nova data de fim (e, se quiser, o valor do período renovado) e devolve a locação a Ativo.
+                                        </p>
+                                    </div>
                                 </div>
                             </FormSection>
                             <FormSection

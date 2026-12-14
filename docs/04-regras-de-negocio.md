@@ -61,14 +61,14 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 
 | ID | Regra | Status |
 |----|-------|--------|
-| RN-REC-01 | Vigência >30 dias gera ciclos de cobrança (máx 30 dias/ciclo) | Definida |
-| RN-REC-02 | Recorrência ≠ renovação | Definida |
-| RN-REC-03 | Renovação prorroga vigência sem sobrescrever contrato assinado | Definida |
-| RN-REC-04 | Renovação pode gerar termo aditivo | Definida |
-| RN-REC-05 | Alterações futuras atualizam provisionamento sem apagar histórico | Definida |
-| RN-REC-06 | Início cobrança configurável: contrato, envio ou entrega | Definida |
-| RN-REC-07 | Término cobrança configurável: vigência, coleta, retorno ou vistoria | Definida |
-| RN-REC-08 | Mudanças em envio/retorno recalculam ciclos futuros, não histórico | Definida |
+| RN-REC-01 | **Ciclos de no máximo 30 dias com pro rata diário (Decisão de 2026-12-14).** O período cobrável (RN-REC-06/07) é fatiado em ciclos de até 30 dias (ou da frequência escolhida, se menor: 1, 7, 15 ou 20 dias), contados de forma inclusiva; ex.: vigência de 71 dias = 30 + 30 + 11. O último ciclo, ou o encurtado pela devolução, cobra só os dias usados pelo valor diário do contrato (total ÷ dias da vigência; contrato sem data de fim: total ÷ 30). Os valores são arredondados pela soma acumulada, então os ciclos de uma vigência inteira somam o total exato. Cada ciclo vence no dia seguinte ao fim do seu período. Os ciclos acabam no fim do período cobrável: não há recorrência "para sempre" depois do fim (só contrato sem data de fim recebe ciclo novo pela rotina, um de cada vez). Vale para locações novas e para todo recálculo; ciclos antigos do demo não foram migrados (QA2-COM-067/068) | Definida |
+| RN-REC-02 | Recorrência ≠ renovação: os ciclos cobram a vigência; prorrogar a vigência é a ação Renovar (RN-REC-03) | Definida |
+| RN-REC-03 | **Renovação (Decisão de 2026-12-14).** "Renovar" pede a nova data de fim (posterior ao fim atual, com saldo livre para os itens no período acrescido) e, opcionalmente, o valor do período renovado (vazio = valor diário do contrato × dias acrescidos, somado ao total). Estende os compromissos de reserva e os ciclos não faturados e devolve a locação a Ativo. A situação "Em renovação" não é mais escolhida à mão (ficou só para destravar locações antigas). Permitida em Ativo, Parcialmente enviada, Parcialmente retornada e Em renovação (QA2-COM-072) | Definida |
+| RN-REC-04 | **Modo da renovação configurável pela empresa (Decisão de 2026-12-14):** (a) estender a data (padrão) ou (b) gerar termo aditivo. No modo aditivo, cada renovação vira um termo aditivo numerado (nº 1, 2…) em `metadata.renewals`, e os termos do contrato assinado (início, fim, subtotal e total originais) ficam guardados em `metadata.original_contract`, sem sobrescrita. Configuração: Configurações > Geral > Locação > "Cobrança e renovação" (`rental.renewal.mode`) | Definida |
+| RN-REC-05 | Alterações futuras atualizam provisionamento sem apagar histórico: toda renovação fica registrada (`metadata.renewals` + log de atividade) e ciclo faturado não muda | Definida |
+| RN-REC-06 | **Início e fim da cobrança configuráveis pela empresa (Decisão de 2026-12-14)** (`rental.billing.period_model`, mesma tela da RN-REC-04): (b) **datas do contrato** — do início ao fim da vigência (padrão: preserva o comportamento anterior, em que o ciclo já partia do início do contrato); (a) **saída até volta** — do 1º envio ao retorno de tudo (antes do envio, projeta pela vigência; com equipamento ainda fora, projeta até o fim do contrato). (c) **Entrega até coleta** ficou de fora: o sistema não registra a data real de entrega nem de coleta (só datas agendadas) | Definida |
+| RN-REC-07 | Término da cobrança: no modelo "datas do contrato", o fim da vigência (contrato sem data de fim: o retorno de tudo); no modelo "saída até volta", a data do último retorno quando nada mais está com o cliente. Vistoria não muda o término | Definida |
+| RN-REC-08 | **Envio e retorno recalculam os ciclos futuros (Decisão de 2026-12-14).** Todo envio, retorno, edição de rascunho e renovação refaz os ciclos ainda não faturados conforme o modelo escolhido; ciclo faturado, baixado ou com título ativo nunca muda e o recálculo continua do dia seguinte ao último período faturado (no modelo "datas do contrato", o que falta do total é rateado pelos dias que faltam). Ciclo pendente que sobra é apagado, ou cancelado se já teve título ou documento fiscal estornado. Locação encerrada continua cobrando os ciclos pendentes dos dias usados (QA2-COM-069/074) | Definida |
 
 ---
 
@@ -136,7 +136,7 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 | RN-FAT-25 | Copropriedade e CIB na locação imóvel; dVencOrig = vencimento do ciclo | Definida |
 | RN-FAT-26 | BC NF-e UB16-10; frota no ativo usa CFOP remessa, não 5102 | Definida |
 | RN-FAT-27 | Entidade Fatura distinta de ciclo, título e DF-e | Definida |
-| RN-FAT-28 | Gerador de ciclos a partir da locação (RN-REC-01; premissas 37–38) | Definida |
+| RN-FAT-28 | Gerador de ciclos a partir da locação (RN-REC-01; premissas 37–38): `BillingCycleGeneratorService::rebuildRentalCycles` (ciclos ≤ 30 dias, pro rata diário, período cobrável da RN-REC-06/07). Decisão de 2026-12-14 | Definida |
 | RN-FAT-29 | PIS/COFINS locação móveis próprios: cumulativo 0,65%+3% ou não cumulativo via `rental_pis_mode` da filial (Lei 10.833 art. 10 IX) | Definida |
 | RN-FAT-30 | ISS exigibilidade 2 na locação móvel; serviço acessório = local prestação (LC 116 art. 3º) | Definida |
 | RN-FAT-31 | Simples locadora Anexo V ou III (fator R ≥ 28%); CSOSN 400 na remessa | Definida |

@@ -122,6 +122,29 @@ class NfeDanfeService
         return $this->payload->fromContents($pdf, $filename, 'application/pdf', inline: ! $download);
     }
 
+    /**
+     * QA2-COM-077: download do XML gravado (NF-e, NFC-e e NF de compra), com o protocolo quando autorizado.
+     */
+    public function xmlResponse(FiscalDocument $document): Response
+    {
+        if (! $this->supports($document)) {
+            throw new InvalidArgumentException('Este documento fiscal não possui XML para baixar.');
+        }
+
+        $prefix = match ($document->type) {
+            FiscalDocumentType::Nfce => 'nfce',
+            FiscalDocumentType::NfPurchase => 'nf-compra',
+            default => 'nfe',
+        };
+        $filename = sprintf('%s-%s.xml', $prefix, $document->access_key ?: ($document->number ?: $document->id));
+
+        return $this->payload->fromContents(
+            $this->xmlForDelivery($document),
+            $this->safeFilename($filename),
+            'application/xml; charset=UTF-8',
+        );
+    }
+
     private function safeFilename(string $filename): string
     {
         return str_replace(['"', "\r", "\n"], '', $filename);

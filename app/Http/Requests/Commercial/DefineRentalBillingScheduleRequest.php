@@ -12,7 +12,8 @@ use Illuminate\Validation\Validator;
  */
 class DefineRentalBillingScheduleRequest extends FormRequest
 {
-    private const CLOSED_STATUSES = ['draft', 'cancelled', 'completed', 'reversed'];
+    /** QA2-COM-069: locação encerrada sem ciclos ainda pode ter a cobrança dos dias usados programada. */
+    private const CLOSED_STATUSES = ['draft', 'cancelled', 'reversed'];
 
     public function authorize(): bool
     {
@@ -25,7 +26,8 @@ class DefineRentalBillingScheduleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'billing_next_due_date' => ['required', 'date'],
+            // Decisão de 2026-12-14: o vencimento sai do período cobrável; a data informada só liga a cobrança.
+            'billing_next_due_date' => ['nullable', 'date'],
             'invoice_generate_days_before' => ['nullable', 'integer', 'min:0', 'max:30'],
             'billing_frequency' => ['nullable', 'string', 'in:1 day,7 days,15 days,20 days,1 month,2 months,3 months,6 months,1 year'],
             'billing_repeat_mode' => ['nullable', 'string', 'in:forever,until_date,count'],
@@ -66,7 +68,7 @@ class DefineRentalBillingScheduleRequest extends FormRequest
             if (in_array($status, self::CLOSED_STATUSES, true)) {
                 $validator->errors()->add('billing_next_due_date', $status === 'draft'
                     ? 'Rascunho: defina a cobrança editando a locação.'
-                    : 'Locação encerrada não recebe nova programação de cobrança.');
+                    : 'Locação cancelada não recebe programação de cobrança.');
 
                 return;
             }

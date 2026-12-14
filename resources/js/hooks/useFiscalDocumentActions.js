@@ -2,7 +2,7 @@ import { useConfirm } from '@/Components/ConfirmDialog';
 import { ICONS } from '@/config/icons';
 import { fiscalDocumentTypeLabels } from '@/config/constants';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
-import { canPrintFiscalDanfe } from '@/utils/fiscalDocument';
+import { canDownloadFiscalXml, canPrintFiscalDanfe, downloadFiscalXml } from '@/utils/fiscalDocument';
 import { formatMoney } from '@/utils/money';
 import { fiscalSetupBlockingMessage } from '@/utils/fiscalEmissionSetup';
 import { router, usePage } from '@inertiajs/react';
@@ -201,6 +201,15 @@ export function useFiscalDocumentActions(options = {}) {
                     absoluteRoute('fiscal.documents.danfe', row.id),
                     `DANFE — ${row.number ?? row.id}`,
                 ),
+            });
+        }
+
+        if (canDownloadFiscalXml(row)) {
+            items.push({
+                key: 'xml',
+                icon: 'file-code',
+                label: 'Baixar XML',
+                onClick: () => downloadFiscalXml(row.id),
             });
         }
 

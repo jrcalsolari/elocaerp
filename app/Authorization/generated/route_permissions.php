@@ -331,6 +331,7 @@ return [
     'commercial.rentals.create' => 'commercial.rentals.create',
     'commercial.rentals.export' => 'commercial.rentals.view',
     'commercial.rentals.index' => 'commercial.rentals.view',
+    'commercial.rentals.renew' => 'commercial.rentals.update',
     'commercial.rentals.store' => 'commercial.rentals.create',
     'commercial.rentals.transition' => 'commercial.rentals.approve',
     'commercial.rentals.update' => 'commercial.rentals.update',

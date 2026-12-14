@@ -38,7 +38,9 @@ test('locação criada pela rota sem cobrança recebe a mesma programação padr
     expect($rental->metadata['billing_next_due_date'])->toBe('2027-01-11')
         ->and($rental->metadata['billing_frequency'])->toBe('1 month')
         ->and($rental->billingCycles)->toHaveCount(1)
-        ->and($rental->billingCycles->first()->due_date->toDateString())->toBe('2027-01-11');
+        // Lote B (2026-12-14): o ciclo segue a vigência (13/12–11/01, 30 dias) e vence no dia seguinte ao fim.
+        ->and($rental->billingCycles->first()->period_end->toDateString())->toBe('2027-01-11')
+        ->and($rental->billingCycles->first()->due_date->toDateString())->toBe('2027-01-12');
 });
 
 test('locação com vencimento enviado vazio fica sem programação de cobrança', function () {
@@ -77,7 +79,7 @@ test('edição do rascunho sem os campos de cobrança mantém a programação gr
         ->and($rental->fresh()->metadata['usage_location'])->toBe('Obra Centro');
 });
 
-test('edição do rascunho refaz o ciclo pendente com o novo vencimento e o novo valor', function () {
+test('edição do rascunho refaz o ciclo pendente com o novo período e o novo valor', function () {
     $existing = CommercialDocument::query()->pluck('id');
     $payload = rentalPayloadWithoutBilling();
     $this->post(route('commercial.rentals.store'), $payload)->assertSessionHasNoErrors();
@@ -85,12 +87,15 @@ test('edição do rascunho refaz o ciclo pendente com o novo vencimento e o novo
     $rental->update(['status' => 'draft']);
     $payload['items'][0]['unit_price'] = 250;
 
+    $payload['end_date'] = '2027-01-05';
+
     $this->put(route('commercial.rentals.update', $rental), [...$payload, 'billing_next_due_date' => '2027-01-05'])->assertSessionHasNoErrors();
 
     $cycles = $rental->fresh()->billingCycles;
 
+    // Lote B (2026-12-14): o vencimento acompanha o período editado (fim 05/01 → vence 06/01), não a data digitada.
     expect($cycles)->toHaveCount(1)
-        ->and($cycles->first()->due_date->toDateString())->toBe('2027-01-05')
+        ->and($cycles->first()->due_date->toDateString())->toBe('2027-01-06')
         ->and((float) $cycles->first()->amount)->toBe((float) $rental->fresh()->total)
         ->and((float) $rental->fresh()->total)->toBeGreaterThan(100.0);
 });
@@ -106,8 +111,9 @@ test('locação em andamento sem ciclos recebe programação de cobrança e o pr
 
     $cycles = $rental->fresh()->billingCycles;
 
+    // Lote B (2026-12-14): a programação liga a cobrança; o ciclo segue a vigência (13/12–11/01) e vence em 12/01.
     expect($cycles)->toHaveCount(1)
-        ->and($cycles->first()->due_date->toDateString())->toBe('2027-01-10')
+        ->and($cycles->first()->due_date->toDateString())->toBe('2027-01-12')
         ->and($rental->fresh()->metadata['billing_frequency'])->toBe('1 month');
 });
 

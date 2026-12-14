@@ -6,6 +6,7 @@ use App\Enums\CommercialDocumentType;
 use App\Enums\ServiceOrderPriority;
 use App\Models\CommercialDocument;
 use App\Models\ContractTemplate;
+use App\Services\Commercial\RentalCustomerSnapshotService;
 use App\Services\PrintLayouts\PrintLayoutPlaceholderResolver;
 
 class CommercialAssembler extends BasePrintAssembler
@@ -27,6 +28,13 @@ class CommercialAssembler extends BasePrintAssembler
         $salesperson = $document->parties->first(fn ($party) => $party->role === 'salesperson')?->partner;
 
         $data = $this->baseContext($document->branch, $customer);
+
+        // QA2-COM-071 (RN-COM-01): locação aprovada imprime o cliente do snapshot, não o cadastro atual.
+        $snapshot = RentalCustomerSnapshotService::snapshotFrom($document);
+
+        if ($snapshot !== null) {
+            $data['parceiro'] = $this->partnerFromSnapshot($snapshot, $data['parceiro']);
+        }
 
         $data['documento'] = [
             'numero' => $document->number ?? (string) $document->id,
@@ -66,6 +74,42 @@ class CommercialAssembler extends BasePrintAssembler
         $data['items'] = $this->mapCommercialItems($document->items, $document->type);
 
         return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     * @param  array<string, mixed>  $current
+     * @return array<string, mixed>
+     */
+    private function partnerFromSnapshot(array $snapshot, array $current): array
+    {
+        $address = is_array($snapshot['address'] ?? null) ? $snapshot['address'] : [];
+
+        return array_merge($current, [
+            'nome' => (string) ($snapshot['name'] ?? ''),
+            'razao' => (string) ($snapshot['legal_name'] ?? $snapshot['name'] ?? ''),
+            'fantasia' => (string) ($snapshot['trade_name'] ?? ''),
+            'documento' => $this->displayDocument($snapshot['document'] ?? null),
+            'ie' => (string) ($snapshot['state_registration'] ?? ''),
+            'email' => (string) ($snapshot['email'] ?? ''),
+            'telefone' => $this->displayPhone($snapshot['phone'] ?? null),
+            'endereco' => $address === [] ? '' : $this->formatAddress([
+                'street' => $address['street'] ?? null,
+                'number' => $address['number'] ?? null,
+                'complement' => $address['complement'] ?? null,
+                'neighborhood' => $address['neighborhood'] ?? null,
+                'city' => $address['city'] ?? null,
+                'state' => $address['state'] ?? null,
+                'zip' => $address['zip_code'] ?? null,
+            ]),
+            'logradouro' => (string) ($address['street'] ?? ''),
+            'numero' => (string) ($address['number'] ?? ''),
+            'complemento' => (string) ($address['complement'] ?? ''),
+            'bairro' => (string) ($address['neighborhood'] ?? ''),
+            'cidade' => (string) ($address['city'] ?? ''),
+            'uf' => (string) ($address['state'] ?? ''),
+            'cep' => $this->displayCep($address['zip_code'] ?? null),
+        ]);
     }
 
     /**

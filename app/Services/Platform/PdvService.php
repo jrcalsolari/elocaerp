@@ -29,6 +29,7 @@ use App\Services\Fiscal\FiscalBillingService;
 use App\Services\Fiscal\FiscalDocumentService;
 use App\Services\Fiscal\PdvNfceService;
 use App\Services\Operation\SaleService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -56,22 +57,31 @@ class PdvService
 
     public function openSession(PdvRegister $register, array $data): PdvCashSession
     {
+        // QA2-FIN-013: as recusas da abertura voltam como erro de validação (422 no formulário), não 500.
         if (! $register->active) {
-            throw new InvalidArgumentException('Este caixa PDV está inativo.');
+            throw ValidationException::withMessages(['pdv_register_id' => 'Este caixa PDV está inativo.']);
         }
 
         if (PdvCashSession::query()
             ->where('pdv_register_id', $register->id)
             ->where('status', 'open')
             ->exists()) {
-            throw new InvalidArgumentException('Este caixa já está aberto.');
+            throw ValidationException::withMessages(['pdv_register_id' => 'Este caixa já está aberto.']);
         }
 
-        if (PdvCashSession::query()
+        $ownOpenSession = PdvCashSession::query()
+            ->with('register:id,name')
             ->where('opened_by', Auth::id())
             ->where('status', 'open')
-            ->exists()) {
-            throw new InvalidArgumentException('Você já possui um caixa aberto.');
+            ->first();
+
+        if ($ownOpenSession !== null) {
+            throw ValidationException::withMessages([
+                'pdv_register_id' => sprintf(
+                    'Você já possui um caixa aberto: %s. Feche esse caixa antes de abrir outro (um caixa aberto por operador).',
+                    $ownOpenSession->register?->name ?? 'outro caixa',
+                ),
+            ]);
         }
 
         return DB::transaction(function () use ($register, $data) {
@@ -609,7 +619,44 @@ class PdvService
             $payload['installments_count'] = $payment['installments_count'] ?? $data['installments_count'] ?? 1;
         }
 
+        $payload['metadata'] = $this->receivedPaymentMetadata($items, $data, $payments);
+
         return $payload;
+    }
+
+    /**
+     * QA2-COM-064/065: o valor recebido acima do total é troco, e o troco só pode sair do dinheiro (forma única
+     * ou pagamento múltiplo); a regra é conferida antes de gravar a venda e de transmitir a NFC-e.
+     *
+     * QA2-COM-076: a venda guarda o valor recebido (forma única) e o troco, porque a NFC-e é emitida antes de os
+     * títulos existirem e declara cada forma pelo valor recebido (`vPag`) e o troco (`vTroco`).
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>|null  $payments
+     * @return array{received_amount?: float, change_amount?: float}
+     */
+    private function receivedPaymentMetadata(array $items, array $data, ?array $payments): array
+    {
+        $received = collect($payments ?? [])
+            ->filter(fn ($payment) => is_array($payment) && isset($payment['amount']))
+            ->values();
+
+        if ($received->isEmpty()) {
+            return [];
+        }
+
+        $total = round(
+            collect($items)->sum(fn (array $item) => (float) ($item['total'] ?? 0)) - (float) ($data['discount'] ?? 0),
+            2,
+        );
+
+        ['change' => $change] = $this->postingService->applyCashChange($received, max(0.0, $total));
+
+        return array_filter([
+            'received_amount' => $received->count() === 1 ? round((float) $received->first()['amount'], 2) : null,
+            'change_amount' => $change > 0 ? round($change, 2) : null,
+        ], fn ($value) => $value !== null);
     }
 
     private function postCashAdjustment(
@@ -688,14 +735,17 @@ class PdvService
                 'salesperson_id' => $payload['salesperson_id'] ?? null,
                 'items' => $items,
             ]);
+            // O pagamento salvo de novo substitui o anterior (forma única ↔ múltipla, recebido e troco).
             $sale->update([
-                'metadata' => array_merge($sale->metadata ?? [], array_filter([
+                'metadata' => array_merge(Arr::except($sale->metadata ?? [], [
+                    'payment_method', 'payment_terms', 'installments_count', 'payments', 'received_amount', 'change_amount',
+                ]), array_filter([
                     'payment_method' => $payload['payment_method'] ?? null,
                     'payment_terms' => $payload['payment_terms'] ?? null,
                     'installments_count' => $payload['installments_count'] ?? null,
                     'payments' => $payload['payments'] ?? null,
                     'pdv_checkout' => true,
-                ], fn ($value) => $value !== null && $value !== '')),
+                ], fn ($value) => $value !== null && $value !== ''), $payload['metadata'] ?? []),
             ]);
 
             return $sale->fresh(['items', 'parties']);

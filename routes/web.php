@@ -392,6 +392,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/documents/create', [FiscalDocumentController::class, 'create'])->name('documents.create');
             Route::get('/documents/{fiscalDocument}/print', [FiscalDocumentController::class, 'print'])->name('documents.print');
             Route::get('/documents/{fiscalDocument}/danfe', [FiscalDocumentController::class, 'danfe'])->name('documents.danfe');
+            Route::get('/documents/{fiscalDocument}/xml', [FiscalDocumentController::class, 'xml'])->name('documents.xml');
             Route::post('/documents', [FiscalDocumentController::class, 'store'])->name('documents.store');
             Route::post('/documents/{fiscalDocument}/emit', [FiscalDocumentController::class, 'emit'])->name('documents.emit');
             Route::post('/documents/{fiscalDocument}/consult', [FiscalDocumentController::class, 'consult'])->name('documents.consult');
@@ -628,6 +629,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/rentals/{commercialDocument}/assign-assets', [CommercialDocumentController::class, 'assignRentalAssets'])->name('rentals.assign-assets');
             Route::put('/rentals/{commercialDocument}/billing-schedule', [CommercialDocumentController::class, 'defineRentalBillingSchedule'])->name('rentals.billing-schedule');
             Route::post('/rentals/{commercialDocument}/transition', [CommercialDocumentController::class, 'transitionRental'])->name('rentals.transition');
+            Route::post('/rentals/{commercialDocument}/renew', [CommercialDocumentController::class, 'renewRental'])->name('rentals.renew');
             Route::get('/quotations/create', [CommercialDocumentController::class, 'createQuotation'])->name('quotations.create');
             Route::post('/quotations', [CommercialDocumentController::class, 'storeQuotation'])->name('quotations.store');
             Route::put('/quotations/{commercialDocument}', [CommercialDocumentController::class, 'updateQuotation'])->name('quotations.update');

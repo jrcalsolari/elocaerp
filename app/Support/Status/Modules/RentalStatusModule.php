@@ -41,7 +41,8 @@ class RentalStatusModule extends CommercialDocumentBackedStatusModule
             BaseState::make('partially_shipped', 'Parcialmente enviada', Cat::InProgress, [$ship, $link, Cap::SystemOnly], ['active', 'partially_returned', 'cancelled'], color: 'indigo', description: 'Definida pelo registro de envio.'),
             BaseState::make('active', 'Ativo', Cat::InProgress, [$ship, $link, Cap::MovesStock, Cap::PostsFinancial, Cap::AllowsReturn, Cap::SystemOnly], ['partially_returned', 'renewing', 'completed', 'cancelled'], color: 'green', description: 'Equipamentos com o cliente; gera cobrança.'),
             BaseState::make('partially_returned', 'Parcialmente retornada', Cat::InProgress, [$link, Cap::AllowsReturn, Cap::SystemOnly], ['completed', 'cancelled'], color: 'green', description: 'Definida pelo registro de retorno.'),
-            BaseState::make('renewing', 'Em renovação', Cat::InProgress, [$ship, $link, Cap::AllowsReturn], ['active', 'partially_returned', 'cancelled'], color: 'blue'),
+            // QA2-COM-072: só a ação Renovar (nova data de fim) prorroga; a situação não é mais escolhida à mão.
+            BaseState::make('renewing', 'Em renovação', Cat::InProgress, [$ship, $link, Cap::AllowsReturn, Cap::SystemOnly], ['active', 'partially_returned', 'cancelled'], color: 'blue', description: 'Legado: a ação Renovar devolve a locação a Ativo.'),
             BaseState::make('completed', 'Finalizado', Cat::Done, [Cap::LocksEditing, Cap::Terminal], [], color: 'blue', description: 'Contrato encerrado.'),
             BaseState::make('cancelled', 'Cancelado', Cat::Cancelled, [Cap::LocksEditing, Cap::Terminal, Cap::SystemOnly], [], color: 'red', description: 'Definida pela ação Cancelar (estorna os efeitos).'),
             BaseState::make('reversed', 'Estornada', Cat::Cancelled, [Cap::LocksEditing, Cap::Terminal, Cap::SystemOnly, Cap::HiddenFromDefaultListing], [], color: 'red'),

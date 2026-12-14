@@ -12,6 +12,7 @@ use App\Services\Operation\OperationalCommitmentService;
 use App\Support\Status\BaseState;
 use App\Support\Status\StatusModuleDefinition;
 use App\Support\Status\StatusModuleRegistry;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class RentalStateMachine
@@ -30,31 +31,86 @@ class RentalStateMachine
             throw new InvalidArgumentException('Máquina de estados de locação aplicável apenas a type=rental.');
         }
 
-        $from = $document->status instanceof CommercialDocumentStatus
+        // QA2-X-028: a situação é relida com trava dentro da transação; o duplo clique (duas requisições ao mesmo
+        // tempo) vira no-op na segunda, sem atividade, sincronização ou notificação em dobro.
+        return DB::transaction(function () use ($document, $to): CommercialDocument {
+            $locked = CommercialDocument::query()->whereKey($document->getKey())->lockForUpdate()->first() ?? $document;
+
+            $from = $locked->status instanceof CommercialDocumentStatus
+                ? $locked->status->value
+                : (string) $locked->status;
+
+            if ($from === $to) {
+                $document->setRawAttributes($locked->getAttributes(), true);
+
+                return $document;
+            }
+
+            if (! self::module()->allowsBaseTransition($from, $to)) {
+                throw new InvalidArgumentException("Transição inválida: {$from} → {$to}");
+            }
+
+            $document->setRawAttributes($locked->getAttributes(), true);
+            $document->update(['status' => $to]);
+            app(OperationalCommitmentService::class)->syncWithOrigin($document);
+
+            // QA2-COM-071: aprovada, a locação congela os dados do cliente; reaberta, solta o snapshot.
+            if ($to === CommercialDocumentStatus::Approved->value) {
+                app(RentalCustomerSnapshotService::class)->capture($document);
+            } elseif ($to === CommercialDocumentStatus::Draft->value) {
+                app(RentalCustomerSnapshotService::class)->release($document);
+            }
+
+            app(DomainNotificationDispatcher::class)
+                ->rentalStatusChanged($document->fresh(), $to);
+
+            activity()
+                ->performedOn($document)
+                ->withProperties(['from' => $from, 'to' => $to])
+                ->log('Status da locação alterado');
+
+            return $document->fresh();
+        });
+    }
+
+    /**
+     * QA2-X-029 (doc 05, RN-COM-05): próxima situação do caminho do contrato antes do envio
+     * (aprovação → assinatura → assinada → reservada → em preparação). Null quando o próximo passo é operacional
+     * (enviar, retornar) ou a máquina não permite a transição.
+     *
+     * @return array{value: string, label: string}|null
+     */
+    public function suggestedTransition(CommercialDocument $document): ?array
+    {
+        $current = $document->status instanceof CommercialDocumentStatus
             ? $document->status->value
             : (string) $document->status;
 
-        if ($from === $to) {
-            return $document;
+        $next = self::CONTRACT_PATH[$current] ?? null;
+
+        if ($next === null) {
+            return null;
         }
 
-        if (! self::module()->allowsBaseTransition($from, $to)) {
-            throw new InvalidArgumentException("Transição inválida: {$from} → {$to}");
-        }
+        $allowed = collect($this->availableTransitions($document))->firstWhere('value', $next);
 
-        $document->update(['status' => $to]);
-        app(OperationalCommitmentService::class)->syncWithOrigin($document);
-
-        app(DomainNotificationDispatcher::class)
-            ->rentalStatusChanged($document->fresh(), $to);
-
-        activity()
-            ->performedOn($document)
-            ->withProperties(['from' => $from, 'to' => $to])
-            ->log('Status da locação alterado');
-
-        return $document->fresh();
+        return $allowed !== null ? ['value' => $next, 'label' => self::actionLabel($next)] : null;
     }
+
+    /**
+     * Caminho do contrato do doc 05 até a preparação; depois dele a próxima ação é o envio.
+     *
+     * @var array<string, string>
+     */
+    private const CONTRACT_PATH = [
+        'draft' => 'approved',
+        'negotiation' => 'approved',
+        'pending' => 'approved',
+        'approved' => 'pending_signature',
+        'pending_signature' => 'signed',
+        'signed' => 'reserved',
+        'reserved' => 'in_preparation',
+    ];
 
     /**
      * @return array<int, array{value: string, label: string}>

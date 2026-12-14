@@ -39,6 +39,13 @@ export default function PdvPaymentModal({
 
     const remaining = Math.max(0, round2(payable - paidTotal));
     const change = Math.max(0, round2(paidTotal - payable));
+    const cashPaid = useMemo(
+        () => payments
+            .filter((row) => isCashMethod(row.payment_method, paymentMethods))
+            .reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        [payments, paymentMethods],
+    );
+    const changeWithoutCash = change > round2(cashPaid) + 0.009;
 
     const handlersRef = useRef({});
 
@@ -59,7 +66,7 @@ export default function PdvPaymentModal({
     const handleFinalize = useCallback(() => {
         const ctx = handlersRef.current;
 
-        if (ctx.remaining > 0.009) {
+        if (ctx.remaining > 0.009 || ctx.changeWithoutCash) {
             return;
         }
 
@@ -76,7 +83,7 @@ export default function PdvPaymentModal({
 
         if (ctx.payments.length === 1) {
             ctx.onConfirm({
-                payments: null,
+                payments: [ctx.payments[0]],
                 payment_method: ctx.payments[0].payment_method,
                 payment_terms: 'cash',
                 installments_count: 1,
@@ -111,6 +118,7 @@ export default function PdvPaymentModal({
         payments,
         orderDiscount,
         onConfirm,
+        changeWithoutCash,
     };
 
     useEffect(() => {
@@ -286,8 +294,13 @@ export default function PdvPaymentModal({
                                 </div>
                                 <div className="flex justify-between">
                                     <dt className="font-semibold uppercase text-slate-500">Troco</dt>
-                                    <dd className="font-bold text-emerald-700">{formatMoney(change)}</dd>
+                                    <dd className="font-bold text-emerald-700">{formatMoney(changeWithoutCash ? 0 : change)}</dd>
                                 </div>
+                                {changeWithoutCash && (
+                                    <p className="rounded bg-red-50 px-3 py-2 text-sm font-semibold text-red-700" role="alert">
+                                        Os pagamentos passam do total em {formatMoney(change)}, e o troco só pode sair do dinheiro ({formatMoney(cashPaid)} em dinheiro). Ajuste o valor da forma de pagamento.
+                                    </p>
+                                )}
                                 <div className="flex justify-between border-t border-slate-300 pt-2 text-base">
                                     <dt className="font-bold uppercase">Total a pagar</dt>
                                     <dd className="text-2xl font-black text-emerald-700">{formatMoney(remaining)}</dd>
@@ -298,7 +311,7 @@ export default function PdvPaymentModal({
                         <button
                             type="button"
                             onClick={handleFinalize}
-                            disabled={remaining > 0.009}
+                            disabled={remaining > 0.009 || changeWithoutCash}
                             className="w-full rounded-lg bg-emerald-600 py-5 text-xl font-black uppercase tracking-wide text-white shadow-lg hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Finalizar venda (F6)
@@ -317,6 +330,13 @@ export default function PdvPaymentModal({
             </div>
         </FullscreenModal>
     );
+}
+
+function isCashMethod(name, paymentMethods) {
+    const normalized = String(name ?? '').toLowerCase();
+    const method = paymentMethods.find((item) => String(item.name ?? '').toLowerCase() === normalized);
+
+    return method?.type === 'cash' || normalized === 'dinheiro';
 }
 
 function round2(value) {

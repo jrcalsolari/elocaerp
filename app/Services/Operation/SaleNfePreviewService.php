@@ -32,6 +32,19 @@ class SaleNfePreviewService
     }
 
     /**
+     * QA2-COM-077: o documento fiscal autorizado da venda, NF-e ou NFC-e (venda do PDV). A NF-e tem precedência.
+     */
+    public function authorizedFiscalDocument(CommercialDocument $sale): ?FiscalDocument
+    {
+        return $this->authorizedNfe($sale)
+            ?? $sale->fiscalDocuments()
+                ->where('type', FiscalDocumentType::Nfce)
+                ->where('status', 'authorized')
+                ->latest()
+                ->first();
+    }
+
+    /**
      * Monta o XML da NF-e sem numerar, transmitir ou persistir.
      * A DANFE desse XML sai como não protocolada (sem valor fiscal).
      */

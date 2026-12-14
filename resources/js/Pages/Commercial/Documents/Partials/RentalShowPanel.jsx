@@ -23,7 +23,8 @@ import { router, usePage } from '@inertiajs/react';
 import { buildRentalCancelConfirmOptions } from '@/utils/rentalCancelConfirm';
 import RentalAssignAssetsPanel from '@/Pages/Commercial/Documents/Partials/RentalAssignAssetsPanel';
 import RentalBillingSchedulePanel from '@/Pages/Commercial/Documents/Partials/RentalBillingSchedulePanel';
-import { useCallback, useMemo, useState } from 'react';
+import RentalRenewalPanel from '@/Pages/Commercial/Documents/Partials/RentalRenewalPanel';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { queueWorkspaceModal } from '@/utils/pendingWorkspaceModal';
 import { reloadModalProps, reloadWorkspacePartial } from '@/utils/workspacePartialVisit';
@@ -109,10 +110,13 @@ function OperationalTrail({ progress }) {
 export default function RentalShowPanel({
     rental,
     transitions = [],
+    suggestedTransition = null,
     canCancel = false,
     cancelAssessment = null,
     canAssignAssets = false,
     canDefineBillingSchedule = false,
+    canRenew = false,
+    renewalMode = 'extend',
     operationalProgress = null,
     pendingInspectionsCount = 0,
     pendingBillingCyclesCount = 0,
@@ -122,6 +126,10 @@ export default function RentalShowPanel({
 }) {
     const confirm = useConfirm();
     const [cancelBlockMessage, setCancelBlockMessage] = useState(null);
+    const [renewing, setRenewing] = useState(false);
+    // QA2-X-028: a transição trava o botão até a resposta (o duplo clique não manda a segunda requisição).
+    const [transitioning, setTransitioning] = useState(false);
+    const transitioningRef = useRef(false);
     const pageErrors = usePage().props.errors;
     const pageCancelError = pageErrors?.cancel ?? pageErrors?.reason;
     const cancelErrorMessage = cancelBlockMessage
@@ -269,23 +277,41 @@ export default function RentalShowPanel({
         ['approved', 'active', 'completed', 'pending'].includes(item.value),
     ) ?? transitions[0];
 
+    // QA2-X-029: a próxima ação segue o caminho do contrato (doc 05) vindo do backend; o envio fica como ação secundária.
+    const contractStep = !expiredWithoutShipment && suggestedTransition
+        && transitions.some((item) => item.value === suggestedTransition.value)
+        ? suggestedTransition
+        : null;
     const heroPrimaryTransition = awaitingApproval && approvalTransition
         ? approvalTransition
-        : null;
+        : contractStep;
 
     const customerParty = rental.parties?.find(
         (party) => party.role === 'customer' || party.role === 'client',
     );
     const salespersonParty = rental.parties?.find((party) => party.role === 'salesperson');
     const metadata = rental.metadata ?? {};
+    // QA2-COM-071: aprovada, a locação mostra o cliente do snapshot do contrato.
+    const customerSnapshot = metadata.customer_snapshot ?? null;
 
     const handleTransition = (status) => {
+        if (transitioningRef.current) {
+            return;
+        }
+
+        transitioningRef.current = true;
+        setTransitioning(true);
+
         router.post(
             route('commercial.rentals.transition', rental.id),
             onClose && rental?.id ? { status, _modal: 'show-rental', _record: rental.id } : { status },
             {
                 preserveScroll: true,
                 onSuccess: reloadRental,
+                onFinish: () => {
+                    transitioningRef.current = false;
+                    setTransitioning(false);
+                },
             },
         );
     };
@@ -294,11 +320,11 @@ export default function RentalShowPanel({
         ?? rentalTransitionActionLabels[transition.value]
         ?? transition.value;
     const leadAction = heroPrimaryTransition
-        ? { key: 'hero-transition', label: transitionLabelOf(heroPrimaryTransition), icon: 'circle-check', variant: 'primary', onClick: () => handleTransition(heroPrimaryTransition.value) }
+        ? { key: 'hero-transition', label: transitionLabelOf(heroPrimaryTransition), icon: 'circle-check', variant: 'primary', disabled: transitioning, onClick: () => handleTransition(heroPrimaryTransition.value) }
         : nextActions[0]
             ? { key: nextActions[0].key, label: nextActions[0].label, variant: nextActions[0].tone === 'primary' && !expiredWithoutShipment ? 'primary' : undefined, onClick: nextActions[0].onClick }
             : primaryTransition
-                ? { key: 'primary-transition', label: transitionLabelOf(primaryTransition), variant: 'primary', onClick: () => handleTransition(primaryTransition.value) }
+                ? { key: 'primary-transition', label: transitionLabelOf(primaryTransition), variant: 'primary', disabled: transitioning, onClick: () => handleTransition(primaryTransition.value) }
                 : null;
     const heroActions = [
         leadAction,
@@ -308,15 +334,32 @@ export default function RentalShowPanel({
             variant: action.tone === 'primary' ? 'primary' : undefined,
             onClick: action.onClick,
         })),
-        ...workflowTransitions.map((item) => ({
+        ...workflowTransitions.filter((item) => item.value !== heroPrimaryTransition?.value).map((item) => ({
             key: `workflow-${item.value}`,
             label: transitionLabelOf(item),
             icon: 'arrow-right-arrow-left',
             menu: true,
             section: 'Mudar situação',
+            disabled: transitioning,
             onClick: () => handleTransition(item.value),
         })),
+        // QA2-COM-072: Renovar pede a nova data de fim (não só muda a situação).
+        canRenew && {
+            key: 'renew',
+            label: renewalMode === 'addendum' ? 'Renovar (termo aditivo)' : 'Renovar',
+            icon: 'rotate',
+            menu: true,
+            onClick: () => setRenewing(true),
+        },
         canCancel && { key: 'cancel', label: 'Cancelar locação', icon: 'ban', variant: 'danger', onClick: handleCancel },
+        // QA2-X-030: o motivo do bloqueio só aparece quando o usuário pede para cancelar.
+        !canCancel && assessmentBlockReason && !['cancelled', 'completed', 'reversed'].includes(rental.status) && {
+            key: 'cancel-blocked',
+            label: 'Cancelar locação',
+            icon: 'ban',
+            menu: true,
+            onClick: () => setCancelBlockMessage(assessmentBlockReason),
+        },
     ];
 
     return (
@@ -325,16 +368,12 @@ export default function RentalShowPanel({
                 <FormAlert>{cancelErrorMessage}</FormAlert>
             ) : null}
 
-            {!canCancel && assessmentBlockReason ? (
-                <FormAlert tone="warning">{assessmentBlockReason}</FormAlert>
-            ) : null}
-
             <RecordShowHero
                 theme={themeFromStatus(rental.status)}
                 eyebrow="Locação"
                 eyebrowIcon="key"
                 title={rental.number || 'Locação'}
-                subtitle={customerParty?.partner?.name ?? 'Cliente não informado'}
+                subtitle={customerSnapshot?.name ?? customerParty?.partner?.name ?? 'Cliente não informado'}
                 badge={(
                     <StatusTransitionMenu
                         entityType="rental"
@@ -376,6 +415,10 @@ export default function RentalShowPanel({
             ) : awaitingApproval && approvalTransition ? (
                 <FormAlert tone="info">
                     Próxima ação sugerida: <strong>Aprovar</strong> — libera faturamento, envio e O.S. do contrato.
+                </FormAlert>
+            ) : contractStep ? (
+                <FormAlert tone="info">
+                    Próxima ação sugerida: <strong>{transitionLabelOf(contractStep)}</strong>
                 </FormAlert>
             ) : nextActions.length > 0 ? (
                 <FormAlert tone="info">
@@ -446,6 +489,19 @@ export default function RentalShowPanel({
 
                 {canAssignAssets ? (
                     <RentalAssignAssetsPanel rental={rental} onClose={onClose} />
+                ) : null}
+
+                {canRenew && renewing ? (
+                    <RentalRenewalPanel
+                        rental={rental}
+                        renewalMode={renewalMode}
+                        onClose={onClose}
+                        onCancel={() => setRenewing(false)}
+                        onDone={() => {
+                            setRenewing(false);
+                            reloadRental();
+                        }}
+                    />
                 ) : null}
 
                 {canDefineBillingSchedule ? (

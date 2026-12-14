@@ -72,12 +72,15 @@ export default function SaleShowPanel({
 
     const primaryFiscal = useMemo(() => resolvePrimaryNfe(sale, billing), [sale, billing]);
     const nfeAuthorized = primaryFiscal?.status === 'authorized';
-    const showNfeActions = sale.status !== 'cancelled';
+    // QA2-COM-077: venda do PDV tem NFC-e (emitida no caixa), não NF-e; sem NFC-e autorizada não há pré-nota a oferecer.
+    const isNfce = primaryFiscal?.type === 'nfce';
+    const fiscalLabel = isNfce ? 'NFC-e' : 'NF-e';
+    const showNfeActions = sale.status !== 'cancelled' && (!sale.pdv_session_id || nfeAuthorized);
 
     const openNfeDanfe = () => {
         openPrintPreview(
             absoluteRoute('operation.sales.nfe.danfe', sale.id),
-            nfeAuthorized ? `DANFE — ${sale.number || sale.id}` : `Pré-NF-e — ${sale.number || sale.id}`,
+            nfeAuthorized ? `${isNfce ? 'DANFE NFC-e' : 'DANFE'} — ${sale.number || sale.id}` : `Pré-NF-e — ${sale.number || sale.id}`,
         );
     };
 
@@ -224,7 +227,7 @@ export default function SaleShowPanel({
         billing?.can_bill && { key: 'bill', label: billLabel, icon: 'file-invoice-dollar', variant: 'primary', onClick: handleBill },
         showNfeActions && {
             key: 'danfe',
-            label: nfeAuthorized ? 'DANFE autorizada' : 'Pré-NF-e',
+            label: nfeAuthorized ? (isNfce ? 'DANFE NFC-e' : 'DANFE autorizada') : 'Pré-NF-e',
             icon: 'file-pdf',
             onClick: openNfeDanfe,
             section: 'Documentos',
@@ -286,10 +289,12 @@ export default function SaleShowPanel({
                     { label: 'Itens', icon: 'boxes-stacked', value: String(items.length) },
                     { label: 'Títulos', icon: 'wallet', value: activeTitles.length ? String(activeTitles.length) : 'Nenhum' },
                     {
-                        label: 'NF-e',
+                        label: fiscalLabel,
                         icon: 'file-invoice',
                         value: primaryFiscal
-                            ? (primaryFiscal.number ? `Nº ${primaryFiscal.number}` : 'Gerada')
+                            ? (primaryFiscal.number
+                                ? `Nº ${primaryFiscal.number}${nfeAuthorized ? ' autorizada' : ''}`
+                                : 'Gerada')
                             : 'Não emitida',
                     },
                 ]}
@@ -364,7 +369,7 @@ export default function SaleShowPanel({
 
                 <FiscalDocumentOriginSection
                     fiscalDocument={primaryFiscal}
-                    title="NF-e da venda"
+                    title={`${fiscalLabel} da venda`}
                     onReload={reloadSale}
                     saleContext
                 />

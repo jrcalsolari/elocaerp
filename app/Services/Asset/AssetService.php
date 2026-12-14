@@ -109,7 +109,7 @@ class AssetService
             ->where('reference_type', (new CommercialDocument)->getMorphClass())
             ->whereIn('reference_id', CommercialDocument::query()
                 ->withTrashed()
-                ->where('type', CommercialDocumentType::Sale->value)
+                ->whereIn('type', [CommercialDocumentType::Sale->value, CommercialDocumentType::SaleReturn->value])
                 ->select('id'))
             ->sum('quantity');
 

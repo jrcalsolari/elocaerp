@@ -37,6 +37,24 @@ class TenantSettingService
 
     public const SERVICE_ORDER_GROUPING_PER_EQUIPMENT = 'per_equipment';
 
+    /** RN-REC-06/07 (decisão de 2026-12-14): de onde a cobrança da locação começa e onde termina. */
+    public const RENTAL_BILLING_PERIOD_MODEL = 'rental.billing.period_model';
+
+    /** Cobra a vigência do contrato (início → fim). Padrão: é o que os ciclos já seguiam (partiam do início do contrato). */
+    public const RENTAL_BILLING_PERIOD_CONTRACT = 'contract';
+
+    /** Cobra da saída do equipamento (1º envio) até a volta (retorno de tudo). */
+    public const RENTAL_BILLING_PERIOD_SHIPMENT_RETURN = 'shipment_return';
+
+    /** RN-REC-02 a 05 (decisão de 2026-12-14): o que "Renovar" faz por padrão. */
+    public const RENTAL_RENEWAL_MODE = 'rental.renewal.mode';
+
+    /** Prorroga a data de fim do contrato. */
+    public const RENTAL_RENEWAL_EXTEND = 'extend';
+
+    /** Registra um termo aditivo numerado, preservando os termos do contrato assinado. */
+    public const RENTAL_RENEWAL_ADDENDUM = 'addendum';
+
     public function timezone(?string $fallback = null): string
     {
         $stored = $this->get(self::TIMEZONE);
@@ -71,6 +89,63 @@ class TenantSettingService
             self::RENTAL_ASSET_SELECTION_REQUIRED,
             $enabled && (bool) ($settings['required'] ?? false),
         );
+    }
+
+    /**
+     * Configuração de cobrança e renovação da locação (RN-REC-02 a 08).
+     *
+     * @return array{period_model: string, renewal_mode: string}
+     */
+    public function rentalBillingSettings(): array
+    {
+        return [
+            'period_model' => $this->normalizeRentalBillingPeriodModel($this->get(self::RENTAL_BILLING_PERIOD_MODEL)),
+            'renewal_mode' => $this->normalizeRentalRenewalMode($this->get(self::RENTAL_RENEWAL_MODE)),
+        ];
+    }
+
+    /**
+     * @param  array{period_model?: mixed, renewal_mode?: mixed}  $settings
+     */
+    public function syncRentalBillingSettings(array $settings): void
+    {
+        if (array_key_exists('period_model', $settings)) {
+            $this->set(self::RENTAL_BILLING_PERIOD_MODEL, $this->normalizeRentalBillingPeriodModel($settings['period_model']));
+        }
+
+        if (array_key_exists('renewal_mode', $settings)) {
+            $this->set(self::RENTAL_RENEWAL_MODE, $this->normalizeRentalRenewalMode($settings['renewal_mode']));
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function rentalBillingPeriodModels(): array
+    {
+        return [self::RENTAL_BILLING_PERIOD_CONTRACT, self::RENTAL_BILLING_PERIOD_SHIPMENT_RETURN];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function rentalRenewalModes(): array
+    {
+        return [self::RENTAL_RENEWAL_EXTEND, self::RENTAL_RENEWAL_ADDENDUM];
+    }
+
+    public function normalizeRentalBillingPeriodModel(mixed $value): string
+    {
+        return in_array($value, self::rentalBillingPeriodModels(), true)
+            ? (string) $value
+            : self::RENTAL_BILLING_PERIOD_CONTRACT;
+    }
+
+    public function normalizeRentalRenewalMode(mixed $value): string
+    {
+        return in_array($value, self::rentalRenewalModes(), true)
+            ? (string) $value
+            : self::RENTAL_RENEWAL_EXTEND;
     }
 
     /**

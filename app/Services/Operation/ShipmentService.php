@@ -12,6 +12,7 @@ use App\Models\Shipment;
 use App\Models\Warehouse;
 use App\Services\Asset\AssetStateMachine;
 use App\Services\Commercial\RentalStateMachine;
+use App\Services\Fiscal\BillingCycleGeneratorService;
 use App\Services\Notifications\DomainNotificationDispatcher;
 use App\Services\PrintLayouts\Assemblers\ShipmentAssembler;
 use App\Services\Stock\StockLedger;
@@ -93,6 +94,8 @@ class ShipmentService
 
             if ($document !== null) {
                 app(RentalOperationalStatusService::class)->syncFromPhysicalMovements($document->fresh());
+                // RN-REC-08: o envio recalcula os ciclos ainda não faturados (início da cobrança no modelo saída → volta).
+                app(BillingCycleGeneratorService::class)->rebuildRentalCycles($document->fresh(), 'Ciclos de cobrança recalculados pelo envio');
             }
 
             $shipment = $shipment->fresh('items');

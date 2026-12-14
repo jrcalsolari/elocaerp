@@ -413,12 +413,16 @@ class PdvController extends Controller
     {
         $this->authorizePdv('pdv.sell');
 
+        // QA2-FIN-012: a devolução aberta pelo PDV leva o caixa aberto do operador (o reembolso sai da gaveta).
         return redirect()
             ->route('operation.returns.index')
             ->with('workspace_modal', [
                 'type' => 'create',
                 'recordId' => null,
-                'data' => ['source_sale_id' => $sale->id],
+                'data' => array_filter([
+                    'source_sale_id' => $sale->id,
+                    'pdv_session_id' => $this->resolveCurrentSession()?->id,
+                ]),
                 'reloadOnly' => ['modalProps', 'createFormProps'],
             ]);
     }

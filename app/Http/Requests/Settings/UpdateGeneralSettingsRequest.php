@@ -25,6 +25,8 @@ class UpdateGeneralSettingsRequest extends FormRequest
             'shipment_service_order_grouping' => ['nullable', 'in:all,per_equipment'],
             'rental_return_service_order_mode' => ['nullable', 'in:off,manual,auto'],
             'rental_return_service_order_grouping' => ['nullable', 'in:all,per_equipment'],
+            'rental_billing_period_model' => ['nullable', 'in:contract,shipment_return'],
+            'rental_renewal_mode' => ['nullable', 'in:extend,addendum'],
             'auto_emit_sale_nfe_mode' => ['nullable', 'in:0,1'],
             'auto_emit_service_order_nfse_mode' => ['nullable', 'in:0,1'],
             'smtp_host' => ['nullable', 'string', 'max:255'],

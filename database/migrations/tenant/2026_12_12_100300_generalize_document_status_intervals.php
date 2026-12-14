@@ -14,7 +14,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('document_status_intervals', function (Blueprint $table) {
-            $table->uuid('commercial_document_id')->nullable()->change();
+            $table->uuid('commercial_document_id')->nullable()
+                ->comment(ColumnCommentBuilder::make('Documento comercial vinculado (nulo para registros de outros módulos)')->fk('commercial_documents')->build())
+                ->change();
             $table->string('entity_type', 50)->nullable()->after('id')
                 ->comment(ColumnCommentBuilder::make('Módulo de situação do registro')->ref(EntityType::class)->build());
             $table->string('subject_type', 150)->nullable()->after('entity_type')

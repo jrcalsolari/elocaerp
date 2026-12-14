@@ -67,8 +67,10 @@ test('faturamento recorrente cria próximo ciclo quando o pendente foi faturado'
             ->whereHas('billingCycles')
             ->first();
 
+        // Lote B (2026-12-14): só contrato sem data de fim recebe ciclo novo pela rotina; com fim, os ciclos já nascem todos.
         $rental->update([
             'status' => 'active',
+            'end_date' => null,
             'metadata' => array_merge($rental->metadata ?? [], [
                 'billing_next_due_date' => now()->addMonth()->toDateString(),
                 'billing_repeat_mode' => 'forever',

@@ -397,6 +397,8 @@ final class RoutePermissionHeuristics
         'generate-service-order' => 'update',
         'convert' => 'convert',
         'assign-assets' => 'update',
+        // QA2-COM-072: renovar prorroga o contrato (nova data de fim / aditivo).
+        'renew' => 'update',
         'assign' => 'assign',
         'transition' => 'approve',
         // QA2-FIN-004: reabrir desfaz a aprovação (cancela títulos e volta a rascunho); exige a mesma permissão de aprovar.

@@ -23,14 +23,18 @@ class SaleNfeDanfeDeliveryService
     {
         $this->assertSale($commercialDocument);
 
-        $authorized = $this->preview->authorizedNfe($commercialDocument);
+        $authorized = $this->preview->authorizedFiscalDocument($commercialDocument);
 
         if ($authorized) {
             if (blank($authorized->xml_content)) {
-                return $this->previewFailure('A NF-e autorizada não possui XML.');
+                return $this->previewFailure('O documento fiscal autorizado não possui XML.');
             }
 
             return $this->danfe->toResponse($authorized);
+        }
+
+        if (filled($commercialDocument->pdv_session_id)) {
+            return $this->previewFailure('Venda do PDV sem NFC-e autorizada: a nota do balcão é a NFC-e, emitida no caixa.');
         }
 
         try {
@@ -60,16 +64,19 @@ class SaleNfeDanfeDeliveryService
     {
         $this->assertSale($commercialDocument);
 
-        $authorized = $this->preview->authorizedNfe($commercialDocument);
+        $authorized = $this->preview->authorizedFiscalDocument($commercialDocument);
 
         if ($authorized) {
             if (blank($authorized->xml_content)) {
-                return $this->plainFailure('A NF-e autorizada não possui XML.');
+                return $this->plainFailure('O documento fiscal autorizado não possui XML.');
             }
 
-            $filename = 'nfe-'.($authorized->access_key ?: $this->fileSlug($commercialDocument)).'.xml';
+            return $this->danfe->xmlResponse($authorized);
+        }
 
-            return $this->xmlDownload($this->danfe->xmlForDelivery($authorized), $filename);
+        // QA2-COM-077: venda do PDV não gera NF-e (a nota do balcão é a NFC-e, emitida no caixa).
+        if (filled($commercialDocument->pdv_session_id)) {
+            return $this->plainFailure('Venda do PDV sem NFC-e autorizada: não há XML para baixar.');
         }
 
         try {
@@ -148,8 +155,12 @@ class SaleNfeDanfeDeliveryService
             return false;
         }
 
-        if ($this->preview->authorizedNfe($sale)) {
+        if ($this->preview->authorizedFiscalDocument($sale)) {
             return true;
+        }
+
+        if (filled($sale->pdv_session_id)) {
+            return false;
         }
 
         $sale->loadMissing('items');

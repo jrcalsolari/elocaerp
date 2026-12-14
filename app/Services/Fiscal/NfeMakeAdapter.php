@@ -13,6 +13,7 @@ use App\Models\PaymentMethod;
 use App\Support\Brazilian\BrazilianDocumentValidator;
 use App\Support\Fiscal\FiscalRates;
 use App\Support\Fiscal\FiscalRounding;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use NFePHP\NFe\Make;
 
@@ -251,6 +252,10 @@ class NfeMakeAdapter
     {
         $vNf = number_format($total, 2, '.', '');
         $commercial = $document->commercialDocument;
+
+        if ($isNfce && $this->tagNfceReceivedPayments($make, $commercial?->metadata ?? [], $total)) {
+            return;
+        }
         $titles = $commercial === null ? collect() : FinancialTitle::query()
             ->with('paymentMethod')
             ->where('commercial_document_id', $commercial->id)
@@ -311,6 +316,69 @@ class NfeMakeAdapter
     }
 
     /**
+     * QA2-COM-076: a NFC-e do PDV é emitida antes de os títulos existirem; o grupo `pag` sai do pagamento gravado
+     * na venda: um `detPag` por forma (`vPag` = valor recebido) e o troco em `vTroco` (Σ vPag − vTroco = vNF).
+     * Sem pagamento gravado, ou se ele não cobre o total, segue o caminho dos títulos.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    private function tagNfceReceivedPayments(Make $make, array $metadata, float $total): bool
+    {
+        $payments = collect($metadata['payments'] ?? [])
+            ->filter(fn ($payment) => is_array($payment) && (float) ($payment['amount'] ?? 0) > 0)
+            ->map(fn (array $payment) => [
+                'name' => (string) ($payment['payment_method'] ?? ''),
+                'method' => null,
+                'amount' => round((float) $payment['amount'], 2),
+            ])
+            ->values();
+
+        if ($payments->isEmpty()) {
+            $name = $metadata['payment_method'] ?? null;
+            $method = $this->originPaymentMethod($metadata);
+
+            if (! filled($name) && $method === null) {
+                return false;
+            }
+
+            $payments = collect([[
+                'name' => (string) ($name ?: $method?->name),
+                'method' => $method,
+                'amount' => round((float) ($metadata['received_amount'] ?? $total), 2),
+            ]]);
+        }
+
+        $received = round((float) $payments->sum('amount'), 2);
+
+        if ($received + 0.009 < round($total, 2)) {
+            return false;
+        }
+
+        $change = round($received - $total, 2);
+        $indPag = ($metadata['payment_terms'] ?? 'cash') === 'installments' ? 1 : 0;
+
+        $make->tagpag((object) ($change > 0.009 ? ['vTroco' => number_format($change, 2, '.', '')] : []));
+
+        foreach ($payments as $payment) {
+            $method = $payment['method'] ?? (filled($payment['name'])
+                ? PaymentMethod::query()->where('name', $payment['name'])->first()
+                : null);
+            $tPag = $this->paymentCode($method, $payment['name']);
+
+            $make->tagdetPag((object) array_filter([
+                'indPag' => $indPag,
+                'tPag' => $tPag,
+                'xPag' => $tPag === '99' ? mb_substr($payment['name'] ?: ($method?->name ?: 'Outros'), 0, 60) : null,
+                'vPag' => number_format((float) $payment['amount'], 2, '.', ''),
+                // Cartão sem integração com o emissor (tpIntegra 2): grupo `card` obrigatório para tPag 03/04.
+                'tpIntegra' => in_array($tPag, ['03', '04'], true) ? 2 : null,
+            ], fn ($value) => $value !== null));
+        }
+
+        return true;
+    }
+
+    /**
      * @param  array<string, mixed>  $metadata
      */
     private function originPaymentMethod(array $metadata): ?PaymentMethod
@@ -321,23 +389,59 @@ class NfeMakeAdapter
     }
 
     /**
-     * Tabela tPag da NF-e 4.00 a partir do tipo da forma de pagamento.
+     * Tabela tPag da NF-e 4.00 a partir do tipo da forma de pagamento. O tipo não separa crédito de débito nem
+     * identifica cheque, crédito loja ou vales (ficam em "Outro"): o nome da forma refina o código (QA2-COM-076).
      */
-    private function paymentCode(?PaymentMethod $paymentMethod): string
+    private function paymentCode(?PaymentMethod $paymentMethod, ?string $name = null): string
     {
         $type = $paymentMethod?->type instanceof PaymentMethodType
             ? $paymentMethod->type
             : PaymentMethodType::tryFrom((string) $paymentMethod?->type);
+        $normalizedName = Str::lower(Str::ascii((string) ($paymentMethod?->name ?: $name)));
+        $byName = $this->paymentCodeByName($normalizedName);
 
         return match ($type) {
             PaymentMethodType::Cash => '01',
-            PaymentMethodType::Card => '03',
+            PaymentMethodType::Card => str_contains($normalizedName, 'debito') ? '04' : '03',
             PaymentMethodType::BankSlip => '15',
             PaymentMethodType::Pix => '17',
             PaymentMethodType::Transfer => '18',
-            PaymentMethodType::Other => '99',
-            null => '90',
+            PaymentMethodType::Other => $byName ?? '99',
+            null => $byName ?? ($normalizedName !== '' ? '99' : '90'),
         };
+    }
+
+    private function paymentCodeByName(string $normalizedName): ?string
+    {
+        if ($normalizedName === '') {
+            return null;
+        }
+
+        $codes = [
+            'cheque' => '02',
+            'cartao de debito' => '04',
+            'debito' => '04',
+            'cartao' => '03',
+            'credito loja' => '05',
+            'crediario' => '05',
+            'vale alimentacao' => '10',
+            'vale refeicao' => '11',
+            'vale presente' => '12',
+            'vale combustivel' => '13',
+            'boleto' => '15',
+            'deposito' => '16',
+            'pix' => '17',
+            'transferencia' => '18',
+            'dinheiro' => '01',
+        ];
+
+        foreach ($codes as $needle => $code) {
+            if (str_contains($normalizedName, $needle)) {
+                return $code;
+            }
+        }
+
+        return null;
     }
 
     /**

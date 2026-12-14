@@ -42,6 +42,12 @@ export default function OpenCashForm({
                 </p>
             </div>
 
+            {getFieldError(form.errors, 'pdv_register_id') ? (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                    {getFieldError(form.errors, 'pdv_register_id')}
+                </p>
+            ) : null}
+
             <FormField label="Saldo inicial" error={getFieldError(form.errors, 'opening_balance')}>
                 <TextInput
                     type="number"

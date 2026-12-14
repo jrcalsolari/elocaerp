@@ -23,7 +23,6 @@ final class BillingCycleBillability
             'negotiation',
             'pending',
             CommercialDocumentStatus::Cancelled->value,
-            CommercialDocumentStatus::Completed->value,
         ];
     }
 
@@ -66,9 +65,9 @@ final class BillingCycleBillability
 
         $status = CommercialDocumentStatus::tryFrom($statusValue);
 
+        // QA2-COM-069: locação encerrada continua cobrando os ciclos dos dias usados (o retorno já fechou o período).
         return match ($status) {
             CommercialDocumentStatus::Cancelled => 'A locação está cancelada — não é possível gerar novas cobranças.',
-            CommercialDocumentStatus::Completed => 'A locação está concluída — não é possível gerar novas cobranças.',
             default => null,
         };
     }

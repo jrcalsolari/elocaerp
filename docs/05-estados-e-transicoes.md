@@ -31,6 +31,8 @@ rascunho → enviada → aceita | recusada | expirada
 
 rascunho → em negociação → aguardando aprovação → aprovada → aguardando assinatura → assinada → reservada → em preparação → parcialmente enviada → ativa → parcialmente retornada → em renovação → encerrada | cancelada | estornada
 
+Renovação (Decisão de 2026-12-14, RN-REC-03/04): a ação **Renovar** (nova data de fim, valor opcional, estender ou termo aditivo conforme a configuração) mantém ou devolve a locação a **ativa**; "em renovação" não é mais escolhida à mão e só existe para destravar locações antigas (Renovar → ativa). Encerrada continua cobrando os ciclos pendentes dos dias usados (RN-REC-08).
+
 ### Contrato
 
 elaboração → aguardando assinatura → assinado → vigente → encerrado

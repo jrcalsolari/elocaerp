@@ -25,7 +25,7 @@ final class CommercialDocumentSaleNfePresenter
             return null;
         }
 
-        $authorized = $this->preview->authorizedNfe($document);
+        $authorized = $this->preview->authorizedFiscalDocument($document);
         $canDanfe = $this->delivery->canOfferDanfe($document);
 
         if (! $canDanfe && ! $authorized) {
@@ -48,6 +48,7 @@ final class CommercialDocumentSaleNfePresenter
             'is_authorized' => $authorized !== null,
             'is_preview' => $authorized === null && $canDanfe,
             'fiscal_document_id' => $authorized?->id,
+            'type' => $authorized?->type?->value,
             'number' => $authorized?->number,
             'series' => $authorized?->series,
             'access_key' => $authorized?->access_key,

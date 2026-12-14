@@ -88,7 +88,8 @@ class FinancialDocumentPostingService
             return collect();
         }
 
-        $document->loadMissing(['parties.partner']);
+        // QA2-FIN-011: as partes da devolução são gravadas depois do create; a relação pode estar carregada vazia.
+        $document->load(['parties.partner']);
 
         $metadata = array_merge($document->metadata ?? [], $paymentMetadata);
         $installments = collect($metadata['installments'] ?? [])
@@ -109,7 +110,7 @@ class FinancialDocumentPostingService
         return $this->createInstallments(
             document: $document,
             type: FinancialTitleType::Payable,
-            partnerId: $this->resolvePartnerId($document, ['customer', 'client']),
+            partnerId: $this->resolveRefundPartnerId($document),
             fiscalDocument: null,
             descriptionPrefix: $this->saleReturnRefundDescription($document),
             grossAmount: $amount,
@@ -126,7 +127,7 @@ class FinancialDocumentPostingService
         CommercialDocument $document,
         Collection $installments,
     ): Collection {
-        $partnerId = $this->resolvePartnerId($document, ['customer', 'client']);
+        $partnerId = $this->resolveRefundPartnerId($document);
         $total = $installments->count();
         $titles = collect();
         $descriptionPrefix = $this->saleReturnRefundDescription($document);
@@ -457,12 +458,24 @@ class FinancialDocumentPostingService
         $baseDate = $document->issue_date ? $document->issue_date->copy() : now();
         $totalAmount = (float) $netAmount;
         $installmentAmount = round($totalAmount / $installmentsTotal, 2);
+        // QA2-FIN-010: bruto e retenção são do documento inteiro; cada parcela leva a sua fração (resto na última).
+        $grossTotal = (float) ($grossAmount ?? $totalAmount);
+        $withholdingTotal = (float) ($withholdingAmount ?? 0);
+        $installmentGross = round($grossTotal / $installmentsTotal, 2);
+        $installmentWithholding = round($withholdingTotal / $installmentsTotal, 2);
         $titles = collect();
 
         for ($i = 1; $i <= $installmentsTotal; $i++) {
-            $amount = $i === $installmentsTotal
+            $isLast = $i === $installmentsTotal;
+            $amount = $isLast
                 ? round($totalAmount - ($installmentAmount * ($installmentsTotal - 1)), 2)
                 : $installmentAmount;
+            $gross = $isLast
+                ? round($grossTotal - ($installmentGross * ($installmentsTotal - 1)), 2)
+                : $installmentGross;
+            $withholding = $isLast
+                ? round($withholdingTotal - ($installmentWithholding * ($installmentsTotal - 1)), 2)
+                : $installmentWithholding;
 
             $dueDate = (clone $baseDate)->addDays($offsetDays + (($i - 1) * $intervalDays));
 
@@ -479,8 +492,8 @@ class FinancialDocumentPostingService
                 'payment_method_id' => $paymentMethod?->id,
                 'chart_of_account_id' => $this->resolveChartOfAccountId($document, $type),
                 'cost_center_id' => $this->pdvSettings->costCenterId(),
-                'gross_amount' => $grossAmount,
-                'withholding_amount' => $withholdingAmount,
+                'gross_amount' => $gross,
+                'withholding_amount' => $withholding,
                 'amount' => $amount,
                 'due_date' => $dueDate,
                 'issue_date' => $document->issue_date ?? now()->toDateString(),
@@ -565,6 +578,22 @@ class FinancialDocumentPostingService
     /**
      * @param  array<int, string>  $roles
      */
+    /**
+     * QA2-FIN-011: o reembolso da devolução é pago ao cliente da devolução ou, na falta, ao cliente da venda de origem.
+     */
+    private function resolveRefundPartnerId(CommercialDocument $document): ?string
+    {
+        $partnerId = $this->resolvePartnerId($document, ['customer', 'client']);
+
+        if ($partnerId !== null || ! filled($document->parent_id)) {
+            return $partnerId;
+        }
+
+        $sale = CommercialDocument::query()->with('parties')->find($document->parent_id);
+
+        return $sale !== null ? $this->resolvePartnerId($sale, ['customer', 'client']) : null;
+    }
+
     private function resolvePartnerId(CommercialDocument $document, array $roles): ?string
     {
         return $document->parties

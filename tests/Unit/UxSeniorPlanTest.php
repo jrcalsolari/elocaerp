@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\File;
+
 test('plano de contas usa chartOfAccountTypeLabels sem accountTypes indefinido', function () {
     $source = file_get_contents(resource_path('js/Pages/Settings/ChartOfAccounts/Index.jsx'));
 
@@ -222,7 +224,7 @@ test('form detail section nunca vira balde generico', function () {
 });
 
 test('nenhuma tela usa modo avancado generico', function () {
-    $offenders = collect(\Illuminate\Support\Facades\File::allFiles(resource_path('js')))
+    $offenders = collect(File::allFiles(resource_path('js')))
         ->filter(fn ($file) => in_array($file->getExtension(), ['js', 'jsx'], true))
         ->filter(function ($file) {
             $source = $file->getContents();

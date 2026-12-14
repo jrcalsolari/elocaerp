@@ -8,7 +8,9 @@ use App\Models\Product;
 use App\Models\Warehouse;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 /**
  * RN-DSP-09, política estrita (a única implementada; projetada e com aprovação ficam como evolução):
@@ -135,6 +137,50 @@ class RentalAvailabilityGuard
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
+    }
+
+    /**
+     * QA2-COM-070 (RN-DSP-09): a checagem do saldo livre e a gravação dos compromissos ficam na mesma trava.
+     * Chamado como primeira instrução da transação que grava a locação: trava os produtos (linha do produto,
+     * `lockForUpdate`) e só então relê o saldo livre. Duas criações simultâneas do mesmo produto se enfileiram, e a
+     * segunda enxerga o compromisso da primeira (no MySQL, a leitura consistente da transação nasce depois da trava).
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    public function assertCanSaveLocked(array $data, ?CommercialDocument $existing = null): void
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new LogicException('A checagem travada do saldo livre precisa rodar dentro da transação que grava a locação.');
+        }
+
+        $this->lockProducts(collect((array) ($data['items'] ?? []))
+            ->map(fn ($item) => is_array($item) ? (string) ($item['product_id'] ?? '') : '')
+            ->all());
+
+        $this->assertCanSave($data, $existing);
+    }
+
+    /**
+     * Trava as linhas dos produtos (ordem fixa por id, para não haver deadlock entre locações com vários produtos).
+     *
+     * @param  iterable<int, string|null>  $productIds
+     */
+    public function lockProducts(iterable $productIds): void
+    {
+        $ids = collect($productIds)->filter()->map(fn ($id) => (string) $id)->unique()->sort()->values();
+
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        Product::query()
+            ->withoutGlobalScopes()
+            ->whereIn('id', $ids->all())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('id');
     }
 
     /**

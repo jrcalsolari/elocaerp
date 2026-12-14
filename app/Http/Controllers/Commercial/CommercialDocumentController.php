@@ -15,6 +15,7 @@ use App\Http\Requests\Commercial\BulkCancelCommercialDocumentsRequest;
 use App\Http\Requests\Commercial\CancelCommercialDocumentRequest;
 use App\Http\Requests\Commercial\ConvertCommercialDocumentRequest;
 use App\Http\Requests\Commercial\DefineRentalBillingScheduleRequest;
+use App\Http\Requests\Commercial\RenewRentalRequest;
 use App\Http\Requests\Commercial\StoreCommercialDocumentRequest;
 use App\Http\Requests\Commercial\TransitionRentalRequest;
 use App\Models\BillingCycle;
@@ -467,6 +468,24 @@ class CommercialDocumentController extends Controller
         return back()->with('success', "Locação {$doc->number} atualizada para {$label}.");
     }
 
+    public function renewRental(
+        CommercialDocument $commercialDocument,
+        RenewRentalRequest $request,
+        RentalService $service,
+    ): RedirectResponse {
+        $amount = $request->validated('amount');
+        $doc = $service->renew(
+            $commercialDocument,
+            (string) $request->validated('end_date'),
+            $amount !== null && $amount !== '' ? (float) $amount : null,
+            $request->validated('notes'),
+        );
+        $last = collect($doc->metadata['renewals'] ?? [])->last();
+        $label = isset($last['addendum_number']) ? "Termo aditivo nº {$last['addendum_number']} registrado" : 'Locação renovada';
+
+        return back()->with('success', "{$label}: {$doc->number} até {$doc->end_date?->format('d/m/Y')}.");
+    }
+
     public function storeQuotation(StoreCommercialDocumentRequest $request, QuotationService $service): RedirectResponse
     {
         $doc = $service->create($request->validated());
@@ -874,12 +893,16 @@ class CommercialDocumentController extends Controller
             'expiredWithoutShipment' => app(RentalDispatchOverdueDetector::class)->isExpiredWithoutShipment($doc),
             'cancellationReason' => $status === 'cancelled' ? ($doc->metadata['cancellation']['reason'] ?? null) : null,
             'transitions' => $transitions,
+            'suggestedTransition' => app(RentalStateMachine::class)->suggestedTransition($doc),
             'canCancel' => ! in_array($status, ['cancelled', 'completed', 'reversed'], true)
                 && $cancelAssessment['can_cancel'],
             'cancelAssessment' => $cancelAssessment,
             'rentalAssetSelection' => app(TenantSettingService::class)->rentalAssetSelection(),
             'canAssignAssets' => $this->canAssignRentalAssets($doc),
-            'canDefineBillingSchedule' => ! in_array($status, ['draft', 'cancelled', 'completed', 'reversed'], true)
+            'canRenew' => app(RentalService::class)->canRenew($doc)
+                && (request()->user()?->can('commercial.rentals.update') ?? false),
+            'renewalMode' => app(TenantSettingService::class)->rentalBillingSettings()['renewal_mode'],
+            'canDefineBillingSchedule' => ! in_array($status, ['draft', 'cancelled', 'reversed'], true)
                 && ! $doc->billingCycles()->exists()
                 && (request()->user()?->can('commercial.rentals.invoice') ?? false),
             'operationalProgress' => $operationalProgress,
