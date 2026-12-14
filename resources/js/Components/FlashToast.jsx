@@ -146,7 +146,7 @@ export default function FlashToast() {
     return (
         <div
             key={visible.id}
-            className="pointer-events-none fixed right-4 top-16 z-[90] w-[min(24rem,calc(100vw-2rem))]"
+            className="pointer-events-none fixed right-4 top-16 z-[250] w-[min(24rem,calc(100vw-2rem))]"
             role="status"
             aria-live="polite"
         >

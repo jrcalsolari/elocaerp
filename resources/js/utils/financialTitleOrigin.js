@@ -3,6 +3,10 @@ import { relation } from '@/utils/model';
 export const FINANCIAL_TITLE_ORIGIN_HINT =
     'Este título foi gerado por um documento comercial. Cancele ou estorne pelo documento de origem.';
 
+// QA2-X-021: na aba Baixas o estorno da baixa é feito aqui (QA2-FIN-006); só o título segue o documento de origem.
+export const FINANCIAL_TITLE_SETTLEMENT_ORIGIN_HINT =
+    'Este título foi gerado por um documento comercial: estorne a baixa aqui, com o motivo. Para cancelar o título, cancele ou reabra o documento de origem.';
+
 export function financialTitleHasDocumentOrigin(row) {
     if (!row) {
         return false;

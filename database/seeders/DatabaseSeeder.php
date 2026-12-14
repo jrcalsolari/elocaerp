@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
         );
 
         $this->call(CentralFiscalCatalogSeeder::class);
+        $this->call(AiModelPricingSeeder::class);
         $this->call(DemoTenantSeeder::class);
 
         $demo = Tenant::query()->find('demo');

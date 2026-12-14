@@ -18,6 +18,7 @@ export default function QuotationConvertForm({
     quotation,
     conversion = null,
     warehouses = [],
+    defaultWarehouseId = null,
     paymentMethods = [],
     costCenters = [],
     chartOfAccounts = [],
@@ -28,7 +29,8 @@ export default function QuotationConvertForm({
     const defaults = defaultQuotationConversionValues();
     const form = useForm({
         ...defaults,
-        warehouse_id: quotation?.warehouse_id ?? warehouses[0]?.id ?? '',
+        // QA2-COM-050: depósito gravado ou o padrão da filial do orçamento; nunca o 1º da lista geral.
+        warehouse_id: quotation?.warehouse_id || defaultWarehouseId || (warehouses.length === 1 ? warehouses[0].id : ''),
         payment_method_id: metadata.payment_method_id ?? metadata.payment_method ?? paymentMethods[0]?.id ?? '',
         payment_method: metadata.payment_method ?? '',
         payment_terms: metadata.payment_terms ?? 'cash',
@@ -68,11 +70,35 @@ export default function QuotationConvertForm({
         e.preventDefault();
         post(route('commercial.documents.convert', quotation.id), {
             preserveScroll: true,
+            // QA2-COM-030: depois do sucesso o modal fecha (o toast mostra o documento gerado).
+            onSuccess: () => onCancel?.(),
         });
     };
 
     return (
         <form id={formId} onSubmit={submit} className="space-y-5">
+            {getFieldError(errors, 'convert') && (
+                <div
+                    role="alert"
+                    data-convert-error="true"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
+                >
+                    <i className="fa-solid fa-circle-exclamation mr-1" aria-hidden />
+                    {getFieldError(errors, 'convert')}
+                </div>
+            )}
+
+            {conversion?.expiry_warning && (
+                <div
+                    role="status"
+                    data-convert-expired="true"
+                    className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+                >
+                    <i className="fa-solid fa-triangle-exclamation mr-1" aria-hidden />
+                    {conversion.expiry_warning}
+                </div>
+            )}
+
             <p className="text-sm text-gray-600 dark:text-gray-300">
                 {conversion?.summary ?? 'Confira os dados obrigatórios de cada documento antes de converter. Depósito e forma de pagamento são exigidos quando houver venda.'}
             </p>

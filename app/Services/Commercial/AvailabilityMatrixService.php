@@ -67,6 +67,9 @@ class AvailabilityMatrixService
      *     dates: list<string>,
      *     start_date: string,
      *     end_date: string,
+     *     requested_end_date: string,
+     *     truncated: bool,
+     *     max_days: int,
      *     rows: list<array<string, mixed>>,
      *     paginator: LengthAwarePaginator,
      *     summary: array<string, int>,
@@ -127,7 +130,7 @@ class AvailabilityMatrixService
         }
 
         $pageIds = array_flip($products->pluck('id')->all());
-        $commitments = $this->inventory->commitmentsForProducts($catalog->pluck('id')->all(), $resolvedStart, $resolvedEnd)
+        $commitments = $this->inventory->commitmentsForProducts($catalog->pluck('id')->all(), $resolvedStart, $resolvedEnd, $warehouseId)
             ->groupBy('product_id');
 
         $builtRows = [];
@@ -175,6 +178,8 @@ class AvailabilityMatrixService
                 'tracks_stock' => $snapshot['tracks_stock'],
                 'kind' => $snapshot['kind'],
                 'stock' => $snapshot['tracks_stock'] ? $this->inventory->qty((float) $snapshot['stock']) : null,
+                'with_client' => isset($snapshot['with_client']) ? $this->inventory->qty((float) $snapshot['with_client']) : null,
+                'awaiting_inspection' => $this->inventory->qty((float) ($snapshot['awaiting_inspection'] ?? 0)),
                 'tone' => $rowTone,
                 'days' => $days,
             ];
@@ -192,6 +197,9 @@ class AvailabilityMatrixService
             'dates' => $dates,
             'start_date' => $resolvedStart,
             'end_date' => $resolvedEnd,
+            'requested_end_date' => $endDate,
+            'truncated' => $this->inventory->rangeIsTruncated($startDate, $endDate),
+            'max_days' => AvailabilityInventory::MAX_RANGE_DAYS,
             'rows' => $rows,
             'paginator' => $paginator,
             'summary' => $summary,

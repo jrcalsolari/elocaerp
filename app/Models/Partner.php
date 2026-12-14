@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\PartnerType;
 use App\Enums\RecordOrigin;
 use App\Models\Concerns\HasAttachments;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Models\Concerns\NormalizesBrazilianAttributes;
 use App\Models\Concerns\PurgesExclusiveChildrenOnSoftDelete;
 use App\Support\Brazilian\BrazilianInputNormalizer;
@@ -23,6 +24,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class Partner extends Model
 {
     use HasAttachments;
+    use HasStatusDefinition;
     use LogsActivity;
     use NormalizesBrazilianAttributes;
     use PurgesExclusiveChildrenOnSoftDelete;

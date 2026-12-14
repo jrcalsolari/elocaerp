@@ -11,6 +11,7 @@ import {
     ShowTimeline,
     themeFromStatus,
 } from '@/Components/RecordShow';
+import StatusTransitionMenu from '@/Components/Status/StatusTransitionMenu';
 import StatusBadge, { useStatusCatalog } from '@/Components/StatusBadge';
 import PrimaryButton from '@/Components/PrimaryButton';
 import Icon from '@/Components/Icon';
@@ -220,7 +221,12 @@ export default function TicketShowPanel({
                 title={ticket.number || 'Chamado'}
                 subtitle={subject}
                 badge={(
-                    <StatusBadge entityType="ticket" value={ticket.status} labels={ticketStatusLabels} tones={ticketStatusTones} size="lg" />
+                    <StatusTransitionMenu
+                        entityType="ticket"
+                        recordId={ticket.id}
+                        onChanged={reloadTicket}
+                        fallback={<StatusBadge entityType="ticket" value={ticket.status} labels={ticketStatusLabels} tones={ticketStatusTones} size="lg" />}
+                    />
                 )}
                 meta={[
                     `Aberto em ${formatDateTime(ticket.created_at)}`,

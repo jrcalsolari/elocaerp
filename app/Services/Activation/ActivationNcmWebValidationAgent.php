@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Activation;
 
 use App\Ai\Agents\ActivationNcmValidationAgent;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -44,12 +46,16 @@ TEXT;
 
         try {
             $agent = ActivationNcmValidationAgent::make();
-            $response = $agent->prompt(
+            $response = AiUsageContext::scope([
+                'source' => AiUsageSource::Activation,
+                'screen_key' => 'activation.ncm-validation',
+                'ncm' => $code,
+            ], fn () => $agent->prompt(
                 $prompt,
                 provider: config('ai_assistant.provider'),
                 model: config('ai_assistant.model'),
                 timeout: min((int) config('ai_assistant.timeout', 120), 45),
-            );
+            ));
 
             $text = trim((string) ($response->text ?? ''));
 

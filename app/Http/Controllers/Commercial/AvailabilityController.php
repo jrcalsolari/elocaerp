@@ -3,20 +3,21 @@
 namespace App\Http\Controllers\Commercial;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Commercial\AvailabilityQueryRequest;
 use App\Models\Warehouse;
 use App\Services\Commercial\AvailabilityCalendarService;
 use App\Services\Commercial\AvailabilityMatrixService;
 use App\Services\Commercial\AvailabilityService;
+use App\Services\Commercial\RentalAvailabilityGuard;
 use App\Services\CustomField\CustomFieldService;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class AvailabilityController extends Controller
 {
     public function index(
-        Request $request,
+        AvailabilityQueryRequest $request,
         AvailabilityMatrixService $matrixService,
         CustomFieldService $customFields,
     ): Response {
@@ -74,17 +75,19 @@ class AvailabilityController extends Controller
         ]);
     }
 
-    public function check(Request $request, AvailabilityService $service)
+    public function check(AvailabilityQueryRequest $request, AvailabilityService $service)
     {
         return response()->json($service->check(
             (string) $request->input('product_id'),
             (string) $request->input('start_date'),
             (string) $request->input('end_date'),
             $request->filled('warehouse_id') ? (string) $request->input('warehouse_id') : null,
+            $request->filled('except_document_id') ? (string) $request->input('except_document_id') : null,
+            RentalAvailabilityGuard::MAX_CHECK_DAYS,
         ));
     }
 
-    public function calendar(Request $request, AvailabilityCalendarService $service)
+    public function calendar(AvailabilityQueryRequest $request, AvailabilityCalendarService $service)
     {
         if (! $request->expectsJson() && ! $request->header('X-Inertia')) {
             return redirect()->route('availability.index', array_filter([

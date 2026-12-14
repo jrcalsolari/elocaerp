@@ -8,7 +8,9 @@ use App\Http\Requests\Branch\StoreBranchRequest;
 use App\Http\Requests\Branch\UpdateBranchRequest;
 use App\Http\Requests\BulkDestroyRequest;
 use App\Models\Branch;
+use App\Models\PdvRegister;
 use App\Services\Fiscal\CertificateA1Service;
+use App\Services\Fiscal\FiscalEmissionReadinessService;
 use App\Services\Organization\BranchAttendanceService;
 use App\Services\Organization\BranchService;
 use App\Services\Tql\SimpleFieldQlSchema;
@@ -139,6 +141,33 @@ class BranchController extends Controller
             'record' => $branch,
             'attendance' => app(BranchAttendanceService::class)->serialize($branch),
             'certificateInfo' => app(CertificateA1Service::class)->certificateInfo($branch),
+            'cscInfo' => [
+                'configured' => filled($branch->csc),
+                'csc_id' => $branch->csc_id,
+            ],
+            'nfceEmissionInfo' => $this->nfceEmissionInfo($branch),
+        ];
+    }
+
+    /**
+     * Decisão de 2026-12-14: NFC-e do PDV por filial. A tela mostra o que falta para ligar.
+     *
+     * @return array{enabled: bool, can_enable: bool, gaps: list<string>, registers: list<string>}
+     */
+    private function nfceEmissionInfo(Branch $branch): array
+    {
+        $gaps = app(FiscalEmissionReadinessService::class)->nfcePdvGaps($branch);
+
+        return [
+            'enabled' => (bool) $branch->nfce_emission_enabled,
+            'can_enable' => $gaps === [],
+            'gaps' => $gaps,
+            'registers' => PdvRegister::query()
+                ->where('branch_id', $branch->id)
+                ->where('active', true)
+                ->orderBy('name')
+                ->pluck('name')
+                ->all(),
         ];
     }
 }

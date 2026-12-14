@@ -2,23 +2,26 @@
 
 namespace App\Http\Requests\Settings;
 
+use App\Http\Requests\Settings\Concerns\ValidatesStatusSituation;
+use App\Models\StatusDefinition;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateStatusDefinitionRequest extends FormRequest
 {
+    use ValidatesStatusSituation;
+
+    /** Situação editada fora de uma rota (tools de IA). */
+    public ?StatusDefinition $definition = null;
+
     public function authorize(): bool
     {
         return true;
     }
 
-    /**
-     * A coluna sort_order não aceita nulo: campo enviado vazio vira 0, o padrão da coluna.
-     */
     protected function prepareForValidation(): void
     {
-        if ($this->has('sort_order') && $this->input('sort_order') === null) {
-            $this->merge(['sort_order' => 0]);
-        }
+        $this->mergeLegacyBehaviorFlags();
     }
 
     /**
@@ -26,16 +29,12 @@ class UpdateStatusDefinitionRequest extends FormRequest
      */
     public function rules(): array
     {
+        $definition = $this->definition ?? $this->route('statusDefinition');
+        $module = $definition instanceof StatusDefinition ? $definition->module() : null;
+
         return [
-            'label' => ['required', 'string', 'max:100'],
-            'color' => ['nullable', 'string', 'max:20'],
-            'is_default' => ['boolean'],
-            'is_active' => ['boolean'],
-            'affects_stock' => ['boolean'],
-            'affects_financial' => ['boolean'],
-            'blocks_editing' => ['boolean'],
-            'show_in_listing' => ['boolean'],
-            'sort_order' => ['nullable', 'integer', 'min:0'],
+            'base_status' => ['sometimes', 'nullable', 'string', Rule::in(array_map(fn ($base) => $base->key, $module?->baseStates() ?? []))],
+            ...$this->situationRules($module),
         ];
     }
 }

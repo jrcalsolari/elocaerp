@@ -10,6 +10,7 @@ use App\Http\Controllers\Concerns\InteractsWithFormRequiredFields;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BulkDestroyRequest;
 use App\Http\Requests\Operation\StorePurchaseQuoteRequest;
+use App\Http\Requests\Operation\UpdateSupplierQuotesRequest;
 use App\Models\Branch;
 use App\Models\CommercialDocument;
 use App\Models\Partner;
@@ -139,16 +140,14 @@ class PurchaseQuoteController extends Controller
 
     public function updateSupplierQuotes(
         CommercialDocument $commercialDocument,
-        Request $request,
+        UpdateSupplierQuotesRequest $request,
         PurchaseQuoteService $service,
     ): RedirectResponse {
         if ($commercialDocument->type !== CommercialDocumentType::PurchaseQuote) {
             abort(404);
         }
 
-        $validated = $request->validate([
-            'supplier_quotes' => ['required', 'array'],
-        ]);
+        $validated = $request->validated();
 
         $service->updateSupplierQuotes($commercialDocument, $validated['supplier_quotes']);
 

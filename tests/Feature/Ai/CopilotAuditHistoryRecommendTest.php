@@ -184,7 +184,8 @@ test('auditoria apresenta verificações reais e a correção sugerida passa pel
     $answer = AiConversation::query()->findOrFail($conversationId)->messages()->pluck('content')->implode("\n");
 
     expect($answer)->not->toContain('não pode mais ser executada')
-        ->and($answer)->toContain('Faturamento bloqueado');
+        ->and($answer)->toContain('Ação concluída com sucesso')
+        ->and(FinancialTitle::query()->where('billing_cycle_id', $cycle->id)->exists())->toBeTrue();
 });
 
 test('linha do tempo vem do histórico real e só destaca eventos existentes', function () {

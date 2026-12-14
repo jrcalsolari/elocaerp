@@ -6,6 +6,7 @@ use App\Enums\AvailabilityType;
 use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
 use App\Enums\CommitmentType;
+use App\Enums\PriceTablePurpose;
 use App\Models\Asset;
 use App\Models\BillingCycle;
 use App\Models\CommercialDocument;
@@ -13,12 +14,14 @@ use App\Models\Partner;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ServiceActivity;
+use App\Models\Warehouse;
 use App\Services\Fiscal\BillingCycleGeneratorService;
 use App\Services\Fiscal\BillingService;
 use App\Services\Operation\RentalOperationalStatusService;
 use App\Services\Operation\ShipmentAvailabilityService;
 use App\Services\Organization\DocumentSequenceService;
 use App\Services\Organization\TenantSettingService;
+use App\Support\Partner\InactivePartnerGuard;
 use App\Support\ProductStockRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -39,7 +42,17 @@ class RentalService
      */
     public function create(array $data): CommercialDocument
     {
+        // RN-AUD-06 (QA2-COM-022/027): tela, conversão, API, integração e copiloto passam pela mesma regra.
+        app(RentalAvailabilityGuard::class)->assertCanSave($data);
+        // RN-PAR-05 (QA2-COM-031): parceiro inativo não recebe locação nova.
+        InactivePartnerGuard::assertActive($data['partner_id'] ?? null);
+
         return DB::transaction(function () use ($data) {
+            if (isset($data['items']) && is_array($data['items'])) {
+                $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Rental, $data['price_table_id'] ?? null, $data['start_date'] ?? null, $data['end_date'] ?? null, $data['start_date'] ?? $data['issue_date'] ?? null);
+            }
+
+            $data = $this->withDefaultBillingSchedule($data);
             $items = $data['items'] ?? [];
             [$metadata, $documentData] = $this->prepareRentalPayload($data);
             $subtotal = $this->calculateSubtotal($items, $data);
@@ -48,13 +61,18 @@ class RentalService
             $branchId = $documentData['branch_id'] ?? null;
             $initialStatus = $this->resolveInitialStatus($data);
 
+            if (! filled($documentData['warehouse_id'] ?? null) && filled($branchId)) {
+                $documentData['warehouse_id'] = Warehouse::defaultIdForBranch((string) $branchId);
+            }
+
             $doc = CommercialDocument::query()->create(array_merge($documentData, [
                 'type' => CommercialDocumentType::Rental,
                 'status' => $initialStatus,
                 'number' => $this->documentSequenceService->allocate(CommercialDocumentType::Rental->value, $branchId),
                 'subtotal' => $subtotal,
                 'discount' => $discount,
-                'total' => max(0, $subtotal + $surcharge - $discount),
+                // QA2-COM-035: o frete (ex.: a parte de locação de um orçamento misto) entra no total.
+                'total' => max(0, $subtotal + $surcharge + (float) ($documentData['freight_amount'] ?? 0) - $discount),
                 'issue_date' => $documentData['issue_date'] ?? now()->toDateString(),
                 'start_date' => $documentData['start_date'] ?? $documentData['issue_date'] ?? now()->toDateString(),
                 'metadata' => $metadata !== [] ? $metadata : ($documentData['metadata'] ?? null),
@@ -89,17 +107,28 @@ class RentalService
             throw new InvalidArgumentException('Só locações em rascunho podem ser editadas.');
         }
 
+        app(RentalAvailabilityGuard::class)->assertCanSave($data, $doc);
+        InactivePartnerGuard::assertActiveOnChange(
+            $data['partner_id'] ?? null,
+            $doc->parties()->whereIn('role', ['customer', 'client'])->value('partner_id'),
+        );
+
         return DB::transaction(function () use ($doc, $data) {
+            if (isset($data['items']) && is_array($data['items'])) {
+                $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Rental, $data['price_table_id'] ?? null, $data['start_date'] ?? null, $data['end_date'] ?? null, $data['start_date'] ?? $data['issue_date'] ?? null);
+            }
+
             $items = $data['items'] ?? [];
             [$metadata, $documentData] = $this->prepareRentalPayload($data);
+            $metadata = $this->keepUnsentMetadata((array) ($doc->metadata ?? []), $metadata, $data);
             $subtotal = $this->calculateSubtotal($items, $data);
-            $surcharge = (float) ($data['surcharge_amount'] ?? 0);
+            $surcharge = (float) ($data['surcharge_amount'] ?? $metadata['surcharge_amount'] ?? 0);
             $discount = (float) ($documentData['discount'] ?? 0);
 
             $doc->update(array_merge($documentData, [
                 'subtotal' => $subtotal,
                 'discount' => $discount,
-                'total' => max(0, $subtotal + $surcharge - $discount),
+                'total' => max(0, $subtotal + $surcharge - $discount + (float) (array_key_exists('freight_amount', $documentData) ? $documentData['freight_amount'] : $doc->freight_amount)),
                 'metadata' => $metadata !== [] ? $metadata : null,
             ]));
 
@@ -109,9 +138,84 @@ class RentalService
             $doc->commitments()->delete();
             $doc->items()->delete();
             $this->syncItemsAndCommitments($doc, $items, $documentData);
+            $this->regeneratePendingBillingCycles($doc->fresh(), $metadata);
 
-            return $doc->fresh(['items', 'parties', 'commitments']);
+            return $doc->fresh(['items', 'parties', 'commitments', 'billingCycles']);
         });
+    }
+
+    /**
+     * Programa a cobrança de uma locação em andamento que ficou sem ciclos e gera os ciclos pendentes.
+     *
+     * @param  array<string, mixed>  $schedule
+     */
+    public function defineBillingSchedule(CommercialDocument $doc, array $schedule): CommercialDocument
+    {
+        return DB::transaction(function () use ($doc, $schedule) {
+            $metadata = [
+                ...(array) ($doc->metadata ?? []),
+                'invoice_generate_days_before' => 5,
+                'billing_frequency' => '1 month',
+                'billing_repeat_mode' => 'forever',
+                ...array_filter($schedule, fn ($value) => $value !== null && $value !== ''),
+            ];
+
+            $doc->update(['metadata' => $metadata]);
+            $this->syncBillingCycles($doc->fresh(), $metadata, false);
+
+            activity()
+                ->performedOn($doc)
+                ->withProperties(['billing_next_due_date' => $metadata['billing_next_due_date']])
+                ->log('Programação de cobrança definida');
+
+            return $doc->fresh(['billingCycles']);
+        });
+    }
+
+    /**
+     * Edição pela rota PUT com só parte dos campos (ex.: copiloto) não apaga o que não foi enviado:
+     * chave de metadata ausente do payload (e de todos os campos que a alimentam) mantém o valor gravado.
+     *
+     * @param  array<string, mixed>  $stored
+     * @param  array<string, mixed>  $metadata
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function keepUnsentMetadata(array $stored, array $metadata, array $data): array
+    {
+        $sources = [
+            'delivery_address' => ['delivery_address', 'delivery_address_detail'],
+            'return_location' => ['return_location', 'pickup_address_detail'],
+            'payment_method' => ['payment_method', 'payment_method_id'],
+            'billing_email' => ['billing_email', 'partner_id'],
+            'lc116_code' => ['lc116_code', 'service_activity_id'],
+        ];
+
+        foreach ($stored as $key => $value) {
+            $inputs = $sources[$key] ?? [$key];
+            $sent = collect($inputs)->contains(fn (string $input) => array_key_exists($input, $data));
+
+            if (! $sent) {
+                $metadata[$key] = $value;
+            }
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * Rascunho editado: agenda e valores dos ciclos seguem o contrato. Só refaz se nenhum ciclo saiu de pendente.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    private function regeneratePendingBillingCycles(CommercialDocument $doc, array $metadata): void
+    {
+        if ($doc->billingCycles()->where('status', '!=', 'pending')->exists()) {
+            return;
+        }
+
+        $doc->billingCycles()->delete();
+        $this->syncBillingCycles($doc, $metadata, false);
     }
 
     /**
@@ -628,6 +732,29 @@ class RentalService
         }
 
         return $allAssigned ? 'specific' : 'generic';
+    }
+
+    /**
+     * Cobrança padrão da locação, a mesma que o formulário da tela já traz preenchida: 1º vencimento em 30 dias,
+     * mensal, fatura gerada 5 dias antes. Só vale quando o pedido não trouxe o campo (ex.: copiloto, API); quem
+     * envia o vencimento vazio escolheu não programar cobrança.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withDefaultBillingSchedule(array $data): array
+    {
+        if (($data['operation_type'] ?? 'rental') !== 'rental' || array_key_exists('billing_next_due_date', $data)) {
+            return $data;
+        }
+
+        return [
+            ...$data,
+            'billing_next_due_date' => now()->addDays(30)->toDateString(),
+            'invoice_generate_days_before' => $data['invoice_generate_days_before'] ?? 5,
+            'billing_frequency' => $data['billing_frequency'] ?? '1 month',
+            'billing_repeat_mode' => $data['billing_repeat_mode'] ?? 'forever',
+        ];
     }
 
     /**

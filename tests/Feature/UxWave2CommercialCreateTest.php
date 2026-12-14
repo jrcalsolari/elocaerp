@@ -96,8 +96,9 @@ test('create comercial preenche só o parceiro explícito da query', function ()
 test('create de orçamento com cliente e item explícitos persiste', function () {
     [$client, $product] = withTenant(function () {
         return [
-            Partner::query()->where('is_client', true)->orderBy('name')->skip(1)->first()
-                ?? Partner::query()->where('is_client', true)->first(),
+            // RN-PAR-05 (QA2-COM-031): documento novo só com cliente ativo.
+            Partner::query()->where('is_client', true)->where('status', '!=', 'inactive')->orderBy('name')->skip(1)->first()
+                ?? Partner::query()->where('is_client', true)->where('status', '!=', 'inactive')->first(),
             Product::query()->where('is_service', false)->first(),
         ];
     });

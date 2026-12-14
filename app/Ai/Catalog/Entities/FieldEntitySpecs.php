@@ -387,7 +387,7 @@ final class FieldEntitySpecs
             tqlFields: fn () => TqlRelationValues::enrichFieldExpenseFields(FieldExpenseTqlFields::definitions()),
             displayColumn: 'description',
             rules: [
-                'O assistente consulta e resume; lançar, ratear e aprovar despesas é feito no formulário da tela (botão Nova ou abrindo a despesa).',
+                'Lançar ou alterar despesas: use as ações da tela (com confirmação). Rateio detalhado e anexos de comprovante ficam no formulário da tela.',
                 'Valores totais vêm de totals/by_status calculados pelo servidor; para ranking por técnico, filtre por técnico e use os totals de cada consulta.',
             ],
             defaultSort: 'created_at',

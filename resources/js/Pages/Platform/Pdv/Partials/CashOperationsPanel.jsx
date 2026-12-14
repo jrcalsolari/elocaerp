@@ -89,9 +89,10 @@ export default function CashOperationsPanel({ openSession, sessionSummary, onCan
                     label="Saldo Dinheiro esperado"
                     value={formatMoney(sessionSummary?.expected_cash_balance)}
                 />
-                <SummaryMetric label="Abertura" value={formatMoney(sections.opening?.Dinheiro ?? openSession?.opening_balance)} />
-                <SummaryMetric label="Vendas (Dinheiro)" value={formatMoney(sections.sales?.Dinheiro)} />
-                <SummaryMetric label="Sangrias" value={formatMoney(sections.withdrawal?.Dinheiro)} />
+                {/* QA2-X-025: o resumo do backend vem por seção (received/total), não por forma de pagamento. */}
+                <SummaryMetric label="Abertura" value={formatMoney(Number(sections.opening?.total ?? 0) || Number(openSession?.opening_balance ?? 0))} />
+                <SummaryMetric label="Vendas (Dinheiro)" value={formatMoney(Number(sections.sales?.received ?? 0))} />
+                <SummaryMetric label="Sangrias" value={formatMoney(Number(sections.withdrawal?.total ?? 0))} />
             </div>
 
             <div className="rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-gray-700 dark:bg-gray-900">

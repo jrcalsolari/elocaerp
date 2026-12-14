@@ -110,6 +110,9 @@ class FiscalTransmitter
                     'issue_date' => now()->toDateString(),
                 ]);
                 $document = $document->fresh();
+            } elseif (blank($document->environment)) {
+                $document->update(['environment' => $branch->fiscal_environment ?? 'homologation']);
+                $document = $document->fresh();
             }
 
             $xml = $this->nfeMakeAdapter->build($document);
@@ -217,6 +220,9 @@ class FiscalTransmitter
                     'environment' => $allocation['environment'],
                     'issue_date' => now()->toDateString(),
                 ]);
+                $document = $document->fresh();
+            } elseif (blank($document->environment)) {
+                $document->update(['environment' => $branch->fiscal_environment ?? 'homologation']);
                 $document = $document->fresh();
             }
 

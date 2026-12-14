@@ -2,8 +2,14 @@
 
 namespace App\Http\Requests\Commercial;
 
+use App\Enums\CommercialDocumentType;
 use App\Enums\ContractAdjustmentIndex;
 use App\Http\Requests\Commercial\Concerns\ValidatesRentalAssetSelection;
+use App\Models\CommercialDocument;
+use App\Rules\PriceTableInForce;
+use App\Services\Commercial\RentalAvailabilityGuard;
+use App\Support\Commercial\DocumentAmountRules;
+use App\Support\Product\QuantityUnitRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -28,10 +34,11 @@ class StoreCommercialDocumentRequest extends FormRequest
             ],
             'branch_id' => ['nullable', 'exists:branches,id'],
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
-            'price_table_id' => ['nullable', 'exists:price_tables,id'],
+            'price_table_id' => ['nullable', 'exists:price_tables,id', $this->priceTableInForceRule()],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'valid_until' => ['nullable', 'date'],
+            // QA2-COM-037: a validade não pode ser anterior à emissão.
+            'valid_until' => array_values(array_filter(['nullable', 'date', $this->validUntilLowerBoundRule()])),
             'issue_date' => ['nullable', 'date'],
             'initial_status' => ['nullable', 'string', 'max:50'],
             'generate_first_invoice' => ['boolean'],
@@ -135,7 +142,51 @@ class StoreCommercialDocumentRequest extends FormRequest
     {
         $validator->after(function ($validator) {
             $this->validateRentalAssetSelection($validator, $this->all());
+            $this->validateDocumentAmounts($validator);
+            $this->validateRentalAvailability($validator);
         });
+    }
+
+    /**
+     * QA2-COM-032: desconto até o subtotal. QA2-X-012: unidade inteira não aceita quantidade fracionada.
+     */
+    protected function validateDocumentAmounts($validator): void
+    {
+        if ($validator->errors()->isNotEmpty()) {
+            return;
+        }
+
+        $violations = array_merge(
+            DocumentAmountRules::discountViolations($this->all()),
+            QuantityUnitRule::violations((array) $this->input('items', [])),
+        );
+
+        foreach ($violations as $field => $message) {
+            $validator->errors()->add($field, $message);
+        }
+    }
+
+    /**
+     * QA2-COM-017 / RN-DSP-09 (política estrita): quantidade acima do saldo livre no período é recusada por item.
+     * A regra mora no RentalAvailabilityGuard, chamado também pelo RentalService (QA2-COM-022: todos os caminhos);
+     * aqui ela só antecipa o erro no campo da tela.
+     */
+    protected function validateRentalAvailability($validator): void
+    {
+        if (! $this->routeIs('commercial.rentals.store', 'commercial.rentals.update') || $validator->errors()->isNotEmpty()) {
+            return;
+        }
+
+        $document = $this->route('commercialDocument');
+
+        $violations = app(RentalAvailabilityGuard::class)->violationsFor(
+            $this->all(),
+            $document instanceof CommercialDocument ? $document : null,
+        );
+
+        foreach ($violations as $field => $message) {
+            $validator->errors()->add($field, $message);
+        }
     }
 
     /**
@@ -149,6 +200,7 @@ class StoreCommercialDocumentRequest extends FormRequest
             'items.min' => 'Adicione pelo menos um produto.',
             'items.*.product_id.required' => 'Selecione o produto.',
             'adjustment_percent.required_if' => 'Informe o percentual quando o reajuste é fixo.',
+            'valid_until.after_or_equal' => 'A validade não pode ser anterior à data de emissão.',
         ];
     }
 
@@ -192,11 +244,54 @@ class StoreCommercialDocumentRequest extends FormRequest
 
     protected function requiresCustomerAndItems(): bool
     {
+        // QA2-COM-027 / RN-AUD-06: a API v1 grava locação com as mesmas exigências da tela.
+        if ($this->routeIs('api.commercial-documents.store') && $this->input('type') === CommercialDocumentType::Rental->value) {
+            return true;
+        }
+
         return $this->routeIs(
             'commercial.quotations.store',
             'commercial.quotations.update',
             'commercial.rentals.store',
             'commercial.rentals.update',
+        );
+    }
+
+    /**
+     * QA2-COM-037: a validade não pode ser anterior à emissão. Sem emissão no payload vale a gravada no documento
+     * (edição) ou hoje (criação, em que o serviço grava a emissão de hoje).
+     */
+    protected function validUntilLowerBoundRule(): ?string
+    {
+        if (filled($this->input('issue_date'))) {
+            return 'after_or_equal:issue_date';
+        }
+
+        $document = $this->route('commercialDocument');
+
+        if ($document instanceof CommercialDocument) {
+            return $document->issue_date !== null ? 'after_or_equal:'.$document->issue_date->toDateString() : null;
+        }
+
+        return 'after_or_equal:today';
+    }
+
+    /**
+     * Tabela de preço só vale dentro da vigência na data do documento (emissão; hoje quando não informada).
+     */
+    protected function priceTableInForceRule(): PriceTableInForce
+    {
+        $document = $this->route('commercialDocument');
+        $document = $document instanceof CommercialDocument ? $document : null;
+        // Mesma data que o formulário usa no seletor (QA2-COM-020): na locação, o início; nos demais, a emissão.
+        $referenceDate = $this->routeIs('commercial.rentals.*')
+            ? ($this->input('start_date') ?: $document?->start_date?->toDateString() ?: $this->input('issue_date'))
+            : null;
+        $referenceDate = $referenceDate ?: $this->input('issue_date') ?: $document?->issue_date?->toDateString();
+
+        return new PriceTableInForce(
+            is_string($referenceDate) && strtotime($referenceDate) !== false ? $referenceDate : null,
+            $document?->price_table_id,
         );
     }
 }

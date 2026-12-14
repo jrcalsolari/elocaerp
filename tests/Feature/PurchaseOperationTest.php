@@ -234,7 +234,7 @@ test('cancelar compra confirmada estorna estoque e títulos em aberto', function
         ->latest()
         ->value('id'));
 
-    $this->post(route('commercial.documents.cancel', $purchaseId))
+    $this->post(route('commercial.documents.cancel', $purchaseId), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect();
 
     withTenant(function () use ($purchaseId, $product, $warehouse) {
@@ -535,7 +535,7 @@ test('compra em aberto não pode ser cancelada', function () {
         ->latest()
         ->value('id'));
 
-    $this->post(route('commercial.documents.cancel', $purchaseId))
+    $this->post(route('commercial.documents.cancel', $purchaseId), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect()
         ->assertSessionHasErrors('cancel');
 

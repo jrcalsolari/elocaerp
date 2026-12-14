@@ -2,8 +2,11 @@ import AiAssistantDrawer from '@/Components/Ai/AiAssistantDrawer';
 import CopilotLauncher from '@/Components/Ai/CopilotLauncher';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import { useCopilotHotkey } from '@/hooks/useCopilotHotkey';
+import { entityPresentation } from '@/config/entityPresentation';
 import { defaultVisibleColumnKeys, loadVisibleColumnKeys } from '@/utils/listColumns';
-import { useEffect, useRef, useState } from 'react';
+import { queueWorkspaceModal } from '@/utils/pendingWorkspaceModal';
+import { router } from '@inertiajs/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 function resolveVisibleColumnKeys(visibleColumnKeys, columnStorageKey, tableColumns) {
     if (Array.isArray(visibleColumnKeys) && visibleColumnKeys.length > 0) {
@@ -40,6 +43,60 @@ function mergeAssistantContext(context, visibleColumnKeys, columnStorageKey, tab
     return base;
 }
 
+/**
+ * Modal de detalhe da listagem (primeiro modo show* da rota em entityPresentation; senão edit).
+ */
+function detailModalFor(routeName) {
+    const modes = entityPresentation[routeName]?.modalModes ?? [];
+
+    return modes.find((mode) => mode.startsWith('show')) ?? (modes.includes('edit') ? 'edit' : null);
+}
+
+/**
+ * Ações de interface devolvidas pelas ações de tela do copiloto: recarrega a listagem e abre o registro
+ * criado/alterado no modal da própria tela. Telas com handler próprio continuam recebendo o resto.
+ */
+function useScreenUiActions(onUiActions) {
+    const handlerRef = useRef(onUiActions);
+    handlerRef.current = onUiActions;
+
+    return useCallback((actions) => {
+        const forwarded = [];
+        let openRecord = null;
+        let reload = false;
+
+        (actions ?? []).forEach((action) => {
+            if (action?.type === 'open_workspace_record') {
+                openRecord = action;
+            } else if (action?.type === 'reload_list' && ! handlerRef.current) {
+                reload = true;
+            } else {
+                forwarded.push(action);
+            }
+        });
+
+        if (forwarded.length > 0) {
+            handlerRef.current?.(forwarded);
+        }
+
+        const open = () => {
+            const type = openRecord ? detailModalFor(openRecord.route) : null;
+
+            if (type && openRecord.record_id) {
+                queueWorkspaceModal({ routeName: openRecord.route, type, recordId: openRecord.record_id });
+            }
+        };
+
+        if (reload) {
+            router.reload({ preserveScroll: true, preserveState: true, onFinish: open });
+
+            return;
+        }
+
+        open();
+    }, []);
+}
+
 export default function ScreenListAssistant({
     context,
     visibleColumnKeys = null,
@@ -63,7 +120,8 @@ export default function ScreenListAssistant({
         ? () => mergeAssistantContext(context, visibleColumnKeys, columnStorageKey, tableColumns, record, selectedIds)
         : context;
 
-    const assistant = useAiAssistant({ context: resolvedContext, onUiActions });
+    const handleUiActions = useScreenUiActions(onUiActions);
+    const assistant = useAiAssistant({ context: resolvedContext, onUiActions: handleUiActions });
     const anchorRef = useRef(null);
     const [unread, setUnread] = useState(false);
     const wasProcessingRef = useRef(assistant.processing);

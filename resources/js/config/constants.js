@@ -345,13 +345,19 @@ export const fiscalDocumentEventStatusTones = {
     rejected: 'red',
 };
 
+// Espelho de App\Enums\PaymentMethodType (mesma ordem; conferido por teste — QA2-X-008).
+export const paymentMethodTypeOptions = [
+    { value: 'cash', label: 'Dinheiro' },
+    { value: 'pix', label: 'PIX' },
+    { value: 'card', label: 'Cartão' },
+    { value: 'bank_slip', label: 'Boleto' },
+    { value: 'transfer', label: 'Transferência' },
+    { value: 'other', label: 'Outro' },
+];
+
 export const paymentMethodTypeLabels = {
-    cash: 'Dinheiro',
-    pix: 'PIX',
-    card: 'Cartão',
-    bank_slip: 'Boleto',
+    ...Object.fromEntries(paymentMethodTypeOptions.map((option) => [option.value, option.label])),
     boleto: 'Boleto',
-    transfer: 'Transferência',
     credit_card: 'Cartão de crédito',
     debit_card: 'Cartão de débito',
 };

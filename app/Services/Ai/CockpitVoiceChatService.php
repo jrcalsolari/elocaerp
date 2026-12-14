@@ -9,6 +9,8 @@ use App\Ai\Support\CockpitContextResolver;
 use App\Ai\Support\CockpitToolRegistry;
 use App\Ai\Support\ConversationEntityStore;
 use App\Ai\Support\Files\ConversationFiles;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Events\Realtime\AiMessageSent;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
@@ -171,6 +173,18 @@ class CockpitVoiceChatService
             return;
         }
 
+        AiUsageContext::scope([
+            'source' => AiUsageSource::CockpitGia,
+            'role' => AgentKernel::ROLE_ORCHESTRATOR,
+            'screen_key' => 'cockpit',
+            'conversation_id' => $conversation->id,
+            'user_id' => $user->id,
+        ], fn () => $this->streamAgentTurn($conversation, $user, $message));
+    }
+
+    private function streamAgentTurn(AiConversation $conversation, User $user, string $message): void
+    {
+
         $agent = new CockpitCopilotAgent(
             user: $user,
             conversation: $conversation,
@@ -186,9 +200,7 @@ class CockpitVoiceChatService
         $attachments = [];
         $context = AiAssistantContext::fromArray($conversation->context ?? ['route' => 'cockpit.index']);
 
-        $kernel = app(AgentKernel::class);
-        ['provider' => $provider, 'model' => $model] = $kernel->modelFor(AgentKernel::ROLE_ORCHESTRATOR);
-        $startedAt = hrtime(true);
+        ['provider' => $provider, 'model' => $model] = app(AgentKernel::class)->modelFor(AgentKernel::ROLE_ORCHESTRATOR);
 
         try {
             $stream = $agent->broadcastNow(
@@ -234,18 +246,6 @@ class CockpitVoiceChatService
                 $stream->invocationId,
                 $stream->events,
                 new Meta(provider: $provider, model: $model),
-            );
-
-            $kernel->record(
-                $agent,
-                AgentKernel::ROLE_ORCHESTRATOR,
-                $provider,
-                $model,
-                $completed->usage,
-                count(array_filter($toolTrace, fn (array $entry) => $entry['type'] === 'call')),
-                $completed->hasPendingApprovals() ? 'pending_approval' : 'ok',
-                (int) round((hrtime(true) - $startedAt) / 1_000_000),
-                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
             );
 
             $conversation->refresh();
@@ -312,18 +312,6 @@ class CockpitVoiceChatService
             );
         } catch (\Throwable $exception) {
             report($exception);
-
-            $kernel->record(
-                $agent,
-                AgentKernel::ROLE_ORCHESTRATOR,
-                $provider,
-                $model,
-                null,
-                0,
-                'error',
-                (int) round((hrtime(true) - $startedAt) / 1_000_000),
-                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
-            );
 
             $fallback = 'Ocorreu um erro ao processar sua pergunta. Tente novamente.';
 

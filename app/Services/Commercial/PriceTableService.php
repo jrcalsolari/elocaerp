@@ -6,6 +6,7 @@ use App\Enums\PriceTablePurpose;
 use App\Models\PriceTable;
 use App\Models\PriceTableItem;
 use App\Models\PriceTableItemPeriod;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -43,37 +44,76 @@ class PriceTableService
         });
     }
 
-    public static function defaultForPurpose(PriceTablePurpose $purpose): ?PriceTable
+    /**
+     * Tabela padrão vigente na data do documento (hoje, quando não informada). Se a marcada como padrão estiver
+     * vencida ou ainda não começou, não há tabela: o preço vem do cadastro do produto e a tela avisa
+     * (QA2-COM-013). Nunca escolhe outra tabela por ordem alfabética.
+     */
+    public static function defaultForPurpose(PriceTablePurpose $purpose, ?string $referenceDate = null): ?PriceTable
     {
         return PriceTable::query()
             ->active()
             ->forPurpose($purpose)
+            ->validOn($referenceDate)
             ->where('is_default', true)
-            ->first()
-            ?? PriceTable::query()
-                ->active()
-                ->forPurpose($purpose)
-                ->orderBy('name')
-                ->first();
+            ->first();
     }
 
     /**
+     * Tabelas oferecidas no seletor do documento: só as ativas e vigentes na data de referência.
+     *
      * @return array<int, array<string, mixed>>
      */
-    public static function catalogForPurpose(PriceTablePurpose $purpose): array
+    public static function catalogForPurpose(PriceTablePurpose $purpose, ?string $referenceDate = null): array
     {
-        return PriceTable::query()
-            ->active()
-            ->forPurpose($purpose)
+        return self::catalogPayload(
+            PriceTable::query()->active()->forPurpose($purpose)->validOn($referenceDate),
+        );
+    }
+
+    /**
+     * Catálogo do formulário de documento: todas as tabelas ativas, com a vigência. O formulário filtra pela data
+     * do documento que está na tela, a mesma que o backend valida (QA2-COM-020), mostra a tabela já gravada
+     * mesmo vencida, marcada (QA2-COM-012), e sabe o nome da padrão fora da vigência para avisar (QA2-COM-013).
+     *
+     * A tabela gravada no documento em edição entra mesmo inativa ou excluída, marcada como `unavailable`
+     * (QA2-COM-012): o chip mostra de onde veio o preço gravado, e o formulário não precifica itens novos por ela.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function documentCatalogForPurpose(PriceTablePurpose $purpose, ?string $documentPriceTableId = null): array
+    {
+        $query = filled($documentPriceTableId)
+            ? PriceTable::query()
+                ->withTrashed()
+                ->forPurpose($purpose)
+                ->where(fn ($inner) => $inner
+                    ->where(fn ($active) => $active->active()->whereNull('deleted_at'))
+                    ->orWhere('id', $documentPriceTableId))
+            : PriceTable::query()->active()->forPurpose($purpose);
+
+        return self::catalogPayload($query);
+    }
+
+    /**
+     * @param  Builder<PriceTable>  $query
+     * @return array<int, array<string, mixed>>
+     */
+    private static function catalogPayload($query): array
+    {
+        return $query
             ->orderByDesc('is_default')
             ->orderBy('name')
-            ->get(['id', 'name', 'purpose', 'is_default', 'period_brackets'])
+            ->get(['id', 'name', 'purpose', 'is_default', 'period_brackets', 'valid_from', 'valid_until', 'active', 'deleted_at'])
             ->map(fn (PriceTable $table) => [
                 'id' => $table->id,
                 'name' => $table->name,
                 'purpose' => $table->purpose->value,
                 'is_default' => $table->is_default,
                 'period_brackets' => $table->period_brackets ?? [],
+                'valid_from' => $table->valid_from?->toDateString(),
+                'valid_until' => $table->valid_until?->toDateString(),
+                'unavailable' => ! $table->active || $table->trashed(),
             ])
             ->all();
     }

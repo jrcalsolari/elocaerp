@@ -1,6 +1,6 @@
 import CommercialDocumentForm, { defaultCommercialDocumentFormData } from '@/Pages/Commercial/Partials/CommercialDocumentForm';
-import { toCalendarDateInput } from '@/utils/datetime';
-import FormSection from '@/Components/FormSection';
+import { formatDate, toCalendarDateInput } from '@/utils/datetime';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import Select from '@/Components/Form/Select';
@@ -214,30 +214,6 @@ export function PurchaseCreateForm({
 
     return (
         <>
-            {!purchase?.id ? (
-                <FormSection title="Emissão e situação" icon="calendar" description="Data e situação inicial da compra." collapsible={false} className="mb-4">
-                    <FormGrid>
-                        <FormField label="Data emissão" span={4}>
-                            <TextInput type="date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
-                        </FormField>
-                        {statusOptions.length > 0 && (
-                            <FormField label="Situação" span={4} error={errors.status}>
-                                <Select value={data.status} onChange={(e) => setData('status', e.target.value)}>
-                                    {statusOptions.map((option) => (
-                                        <option key={option.value} value={option.value}>{option.label}</option>
-                                    ))}
-                                </Select>
-                            </FormField>
-                        )}
-                    </FormGrid>
-                </FormSection>
-            ) : (
-                <FormGrid className="mb-4">
-                    <FormField label="Data emissão" span={4}>
-                        <TextInput type="date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
-                    </FormField>
-                </FormGrid>
-            )}
             <CommercialDocumentForm
                 key={purchase?.id ?? 'create'}
                 data={data}
@@ -265,6 +241,34 @@ export function PurchaseCreateForm({
                 taxSituationCodes={taxSituationCodes}
                 onPurchaseItemsChange={handleItemsChange}
                 onPurchaseSummaryChange={handleSummaryChange}
+                issueDetailSection={(
+                    <FormDetailSection
+                        title="Emissão e situação"
+                        icon="calendar"
+                        persistKey="purchase:issue"
+                        errors={errors}
+                        fields={['issue_date', 'status']}
+                        summary={[
+                            { label: 'Data', value: data.issue_date ? formatDate(data.issue_date) : null },
+                            !purchase?.id ? { label: 'Situação', value: statusOptions.find((option) => option.value === data.status)?.label } : null,
+                        ]}
+                    >
+                        <FormGrid>
+                            <FormField label="Data emissão" span={4} error={errors.issue_date}>
+                                <TextInput type="date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
+                            </FormField>
+                            {!purchase?.id && statusOptions.length > 0 && (
+                                <FormField label="Situação" span={4} error={errors.status}>
+                                    <Select value={data.status} onChange={(e) => setData('status', e.target.value)}>
+                                        {statusOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>{option.label}</option>
+                                        ))}
+                                    </Select>
+                                </FormField>
+                            )}
+                        </FormGrid>
+                    </FormDetailSection>
+                )}
             />
         </>
     );

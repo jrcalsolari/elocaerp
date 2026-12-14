@@ -1,5 +1,5 @@
 import { useConfirm } from '@/Components/ConfirmDialog';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormActions from '@/Components/Form/FormActions';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
@@ -17,7 +17,6 @@ import {
     getFieldError,
     MASKS,
 } from '@/utils/formErrors';
-import { useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
 import { reloadModalProps } from '@/utils/workspacePartialVisit';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { tenantDomainSuffix, tenantHostForId } from '@/utils/tenantHost';
@@ -70,7 +69,6 @@ function toggleMfaMethod(current, method) {
 export default function TenantForm({ record = null, personTypeOptions = [], onCancel, onSuccess, onDelete }) {
     const tenantSuffix = tenantDomainSuffix(usePage().props);
     const isEditing = Boolean(record?.id);
-    const showEssentialCreate = useEssentialCreateMode(record?.id);
     const form = useForm(tenantFormData(record, personTypeOptions));
     const numberInputRef = useRef(null);
     const confirm = useConfirm();
@@ -213,7 +211,7 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
     };
 
     const addressSection = (
-        <FormSection title="Endereço" icon="location-dot" collapsible={showEssentialCreate} defaultOpen={!showEssentialCreate}>
+        <FormSection title="Endereço" icon="location-dot" description="O CEP preenche rua, bairro, cidade e UF." collapsible={false}>
             <FormGrid>
                 <FormField
                     label="CEP"
@@ -277,7 +275,18 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
     );
 
     const securitySection = (
-        <FormSection title="Segurança (MFA)" icon="shield-halved" collapsible={showEssentialCreate} defaultOpen={!showEssentialCreate}>
+        <FormDetailSection
+            title="Segurança (MFA)"
+            icon="shield-halved"
+            persistKey="tenant:mfa"
+            errors={form.errors}
+            fields={['mfa_methods']}
+            summary={[
+                (form.data.mfa_methods ?? []).includes('email') ? 'Código por e-mail' : null,
+                (form.data.mfa_methods ?? []).includes('totp') ? 'Aplicativo' : null,
+            ]}
+            emptySummary="Somente senha"
+        >
             <p className="mb-3 text-sm text-gray-600 dark:text-gray-400">
                 Métodos de autenticação em duas etapas permitidos nesta empresa. Deixe desmarcado para login somente com senha.
             </p>
@@ -299,11 +308,11 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                     Aplicativo (Google Authenticator)
                 </label>
             </div>
-        </FormSection>
+        </FormDetailSection>
     );
 
     const adminSection = !isEditing ? (
-        <FormSection title="Primeiro administrador" icon="user-shield" collapsible={showEssentialCreate} defaultOpen={!showEssentialCreate}>
+        <FormSection title="Primeiro administrador" icon="user-shield" description="Quem vai entrar primeiro na nova empresa." collapsible={false}>
             <FormGrid>
                 <FormField label="Nome do administrador" htmlFor="admin_name" required span={4} error={getFieldError(form.errors, 'admin_name')}>
                     <TextInput id="admin_name" className="block w-full" value={form.data.admin_name} onChange={(e) => form.setData('admin_name', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'admin_name'))} />
@@ -323,7 +332,7 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
             <FormSection
                 title="Identificação"
                 icon="building"
-                description={showEssentialCreate ? 'Documento e contato principal. Endereço e administrador ficam nas seções abaixo.' : undefined}
+                description="Documento, nome e contato principal. O CNPJ preenche o restante."
                 collapsible={false}
             >
                 <FormGrid>
@@ -385,7 +394,7 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                             )}
                         </div>
                     </FormField>
-                    <FormField label={isPj ? 'Razão social' : 'Nome'} htmlFor="name" required span={showEssentialCreate ? 12 : 6} error={getFieldError(form.errors, 'name')}>
+                    <FormField label={isPj ? 'Razão social' : 'Nome'} htmlFor="name" required span={6} error={getFieldError(form.errors, 'name')}>
                         <TextInput
                             id="name"
                             className="block w-full"
@@ -394,7 +403,6 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                             hasError={Boolean(getFieldError(form.errors, 'name'))}
                         />
                     </FormField>
-                    {!showEssentialCreate && (
                     <FormField label="Nome fantasia" htmlFor="trade_name" span={6} error={getFieldError(form.errors, 'trade_name')}>
                         <TextInput
                             id="trade_name"
@@ -404,7 +412,6 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                             hasError={Boolean(getFieldError(form.errors, 'trade_name'))}
                         />
                     </FormField>
-                    )}
                     <FormField label="Telefone" htmlFor="phone" required span={4} error={getFieldError(form.errors, 'phone')}>
                         <MaskedInput
                             id="phone"
@@ -415,7 +422,7 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                             hasError={Boolean(getFieldError(form.errors, 'phone'))}
                         />
                     </FormField>
-                    <FormField label="E-mail da empresa" htmlFor="email" span={showEssentialCreate ? 8 : 4} error={getFieldError(form.errors, 'email')}>
+                    <FormField label="E-mail da empresa" htmlFor="email" span={4} error={getFieldError(form.errors, 'email')}>
                         <TextInput
                             id="email"
                             type="email"
@@ -428,56 +435,42 @@ export default function TenantForm({ record = null, personTypeOptions = [], onCa
                 </FormGrid>
             </FormSection>
 
-            {showEssentialCreate ? (
-                <FormAdvancedSection description="Nome fantasia, endereço completo e credenciais do primeiro administrador — obrigatórios antes de salvar.">
-                    <div className="space-y-6">
-                        <FormGrid>
-                            <FormField label="Nome fantasia" htmlFor="trade_name" span={12} error={getFieldError(form.errors, 'trade_name')}>
-                                <TextInput
-                                    id="trade_name"
-                                    className="block w-full"
-                                    value={form.data.trade_name}
-                                    onChange={(e) => form.setData('trade_name', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'trade_name'))}
-                                />
-                            </FormField>
-                        </FormGrid>
-                        {addressSection}
-                        {securitySection}
-                        {adminSection}
-                    </div>
-                </FormAdvancedSection>
-            ) : (
-                <>
-                    {addressSection}
-                    {securitySection}
-                    {isEditing && (
-                        <FormSection title="Field Service" description="Limites comerciais aplicados ao tenant (billing master).">
-                            <FormGrid>
-                                <FormField
-                                    label="Teto de licenças de colaborador"
-                                    htmlFor="field_max_technician_licenses"
-                                    span={6}
-                                    error={getFieldError(form.errors, 'field_max_technician_licenses')}
-                                    hint="Vazio = sem teto definido pela plataforma."
-                                >
-                                    <TextInput
-                                        id="field_max_technician_licenses"
-                                        type="number"
-                                        min={0}
-                                        className="block w-full"
-                                        value={form.data.field_max_technician_licenses}
-                                        onChange={(e) => form.setData(
-                                            'field_max_technician_licenses',
-                                            e.target.value === '' ? '' : Number(e.target.value),
-                                        )}
-                                    />
-                                </FormField>
-                            </FormGrid>
-                        </FormSection>
-                    )}
-                    {adminSection}
-                </>
+            {addressSection}
+            {adminSection}
+            {securitySection}
+            {isEditing && (
+                <FormDetailSection
+                    title="Field Service"
+                    icon="screwdriver-wrench"
+                    persistKey="tenant:field"
+                    errors={form.errors}
+                    fields={['field_max_technician_licenses']}
+                    description="Limites comerciais aplicados ao tenant (billing master)."
+                    summary={form.data.field_max_technician_licenses !== '' && form.data.field_max_technician_licenses != null ? `Até ${form.data.field_max_technician_licenses} licenças` : []}
+                    emptySummary="Sem teto de licenças"
+                >
+                    <FormGrid>
+                        <FormField
+                            label="Teto de licenças de colaborador"
+                            htmlFor="field_max_technician_licenses"
+                            span={6}
+                            error={getFieldError(form.errors, 'field_max_technician_licenses')}
+                            hint="Vazio = sem teto definido pela plataforma."
+                        >
+                            <TextInput
+                                id="field_max_technician_licenses"
+                                type="number"
+                                min={0}
+                                className="block w-full"
+                                value={form.data.field_max_technician_licenses}
+                                onChange={(e) => form.setData(
+                                    'field_max_technician_licenses',
+                                    e.target.value === '' ? '' : Number(e.target.value),
+                                )}
+                            />
+                        </FormField>
+                    </FormGrid>
+                </FormDetailSection>
             )}
 
             <FormActions

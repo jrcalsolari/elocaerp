@@ -52,6 +52,7 @@ class OperationalCommitmentController extends Controller
             ['status', 'commitment_type', 'start_date', 'end_date', 'quantity', 'created_at'],
             'start_date',
             'desc',
+            transformItem: fn (OperationalCommitment $commitment) => $service->withDerivedFlags($commitment),
         );
 
         return Inertia::render('Operation/Commitments/Index', [

@@ -47,8 +47,6 @@ class PdvSettingService
 
     public const REQUIRE_PARTNER = 'pdv.require_partner';
 
-    public const EMIT_NFCE_MODE = 'pdv.emit_nfce_mode';
-
     public const RECEIPT_FOOTER_TEXT = 'pdv.receipt_footer_text';
 
     public function __construct(
@@ -80,7 +78,6 @@ class PdvSettingService
             'auto_post_opening_to_financial' => (bool) $this->tenantSettings->get(self::AUTO_POST_OPENING_TO_FINANCIAL, false),
             'require_salesperson' => (bool) $this->tenantSettings->get(self::REQUIRE_SALESPERSON, false),
             'require_partner' => (bool) $this->tenantSettings->get(self::REQUIRE_PARTNER, false),
-            'emit_nfce_mode' => (string) ($this->tenantSettings->get(self::EMIT_NFCE_MODE) ?? '0'),
             'receipt_footer_text' => (string) ($this->tenantSettings->get(self::RECEIPT_FOOTER_TEXT) ?? ''),
         ];
     }
@@ -105,7 +102,6 @@ class PdvSettingService
         $this->tenantSettings->set(self::AUTO_POST_OPENING_TO_FINANCIAL, (bool) ($data['auto_post_opening_to_financial'] ?? false));
         $this->tenantSettings->set(self::REQUIRE_SALESPERSON, (bool) ($data['require_salesperson'] ?? false));
         $this->tenantSettings->set(self::REQUIRE_PARTNER, (bool) ($data['require_partner'] ?? false));
-        $this->tenantSettings->set(self::EMIT_NFCE_MODE, (string) ($data['emit_nfce_mode'] ?? '0'));
         $this->tenantSettings->set(self::RECEIPT_FOOTER_TEXT, (string) ($data['receipt_footer_text'] ?? ''));
     }
 

@@ -4,6 +4,8 @@ namespace App\Ai\Support;
 
 use App\Ai\Runtime\AgentKernel;
 use App\Ai\Runtime\UnfulfilledAnnouncementGuard;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Models\AiConversation;
 use App\Models\User;
 use App\Services\Ai\AiPendingApprovalService;
@@ -34,15 +36,22 @@ class ScreenAgentRunner
         $agent = $definition->makeAgent($user, $context, $history);
         $meta = ['conversation_id' => $conversation->id, 'user_id' => $user->id];
 
-        $response = app(AgentKernel::class)->prompt($agent, $task, AgentKernel::ROLE_SCREEN, $meta);
+        /** Delegação mantém a origem de quem delegou (GIA, automação) e registra qual especialista respondeu. */
+        return AiUsageContext::scope([
+            'source' => AiUsageContext::source() ?? AiUsageSource::ScreenCopilot,
+            'screen_key' => $agentKey,
+            'delegated_agent' => $agentKey,
+        ], function () use ($agent, $task, $meta, $definition, $user, $context, $history): AgentResponse {
+            $response = app(AgentKernel::class)->prompt($agent, $task, AgentKernel::ROLE_SCREEN, $meta);
 
-        return app(UnfulfilledAnnouncementGuard::class)->resolve(
-            $response,
-            fn (array $turnMessages) => $definition->makeAgent($user, $context, [...$history, ...$turnMessages]),
-            $task,
-            AgentKernel::ROLE_SCREEN,
-            $meta,
-        );
+            return app(UnfulfilledAnnouncementGuard::class)->resolve(
+                $response,
+                fn (array $turnMessages) => $definition->makeAgent($user, $context, [...$history, ...$turnMessages]),
+                $task,
+                AgentKernel::ROLE_SCREEN,
+                $meta,
+            );
+        });
     }
 
     public function persistResult(

@@ -6,6 +6,7 @@ use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
 use App\Models\CommercialDocument;
 use App\Services\Organization\DocumentSequenceService;
+use App\Support\Partner\InactivePartnerGuard;
 use Illuminate\Support\Facades\DB;
 
 class ProposalService
@@ -22,6 +23,8 @@ class ProposalService
         return DB::transaction(function () use ($data) {
             $items = $data['items'] ?? [];
             $partnerId = $data['partner_id'] ?? null;
+            // RN-PAR-05 (QA2-COM-031): parceiro inativo não recebe documento novo.
+            InactivePartnerGuard::assertActive($partnerId);
             $salespersonId = $data['salesperson_id'] ?? null;
             $branchId = $data['branch_id'] ?? null;
             unset($data['items'], $data['partner_id'], $data['salesperson_id'], $data['salesperson'], $data['sales_channel']);

@@ -28,7 +28,8 @@ class AvailabilityCalendarService
         $commitments = $this->inventory->commitmentsForProducts(
             [$product->id],
             $start->toDateString(),
-            $end->toDateString()
+            $end->toDateString(),
+            $warehouseId,
         );
 
         $days = [];

@@ -2,12 +2,11 @@
 
 namespace App\Ai\Runtime;
 
-use App\Models\AiUsageEvent;
-use Illuminate\Support\Facades\DB;
+use App\Ai\Usage\AiUsageContext;
+use App\Services\Ai\Usage\AiUsageReportService;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
 use Laravel\Ai\Responses\AgentResponse;
-use Laravel\Ai\Responses\Data\Usage;
 use Laravel\Ai\Responses\StreamedAgentResponse;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolCall;
@@ -16,7 +15,7 @@ use Throwable;
 
 /**
  * Ponto único por onde os agentes do ERP chamam o modelo: escolhe provider/modelo pelo papel do agente,
- * aplica o timeout e registra o consumo de tokens de cada turno em ai_usage_events.
+ * aplica o timeout e marca a origem do turno para o log de uso (RecordAiUsage grava tokens e custo).
  */
 class AgentKernel
 {
@@ -54,7 +53,6 @@ class AgentKernel
     public function prompt(Agent $agent, string $message, string $role, array $meta = [], ?int $timeout = null, ?AiTextStreamBroadcaster $stream = null): AgentResponse
     {
         ['provider' => $provider, 'model' => $model] = $this->modelFor($role);
-        $startedAt = hrtime(true);
         $timeout ??= (int) config('ai_assistant.timeout', 120);
 
         /** Saída estruturada é JSON para o sistema, não texto para a tela: nunca transmite em trechos. */
@@ -62,29 +60,15 @@ class AgentKernel
             $stream = null;
         }
 
-        try {
-            $response = $stream !== null
-                ? $this->streamed($agent, $message, $provider, $model, $timeout, $stream)
-                : $agent->prompt($message, provider: $provider, model: $model, timeout: $timeout);
-        } catch (Throwable $exception) {
-            $this->record($agent, $role, $provider, $model, null, 0, 'error', $this->elapsedMs($startedAt), $meta);
-
-            throw $exception;
-        }
-
-        $this->record(
-            $agent,
-            $role,
-            $provider,
-            $model,
-            $response->usage,
-            count($response->steps),
-            $response->hasPendingApprovals() ? 'pending_approval' : 'ok',
-            $this->elapsedMs($startedAt),
-            $meta,
-        );
-
-        return $response;
+        /** O consumo é gravado pelo RecordAiUsage (eventos do SDK); aqui só se informa a origem do turno. */
+        return AiUsageContext::scope([
+            'role' => $role,
+            'conversation_id' => $meta['conversation_id'] ?? null,
+            'user_id' => $meta['user_id'] ?? null,
+            'requested_model' => $model,
+        ], fn () => $stream !== null
+            ? $this->streamed($agent, $message, $provider, $model, $timeout, $stream)
+            : $agent->prompt($message, provider: $provider, model: $model, timeout: $timeout));
     }
 
     /**
@@ -112,41 +96,6 @@ class AgentKernel
     }
 
     /**
-     * @param  array{conversation_id?: string|null, user_id?: string|null}  $meta
-     */
-    public function record(
-        Agent|string $agent,
-        string $role,
-        string $provider,
-        string $model,
-        ?Usage $usage,
-        int $steps,
-        string $status,
-        int $durationMs,
-        array $meta = [],
-    ): void {
-        try {
-            AiUsageEvent::query()->create([
-                'tenant_id' => tenancy()->initialized ? (string) tenant('id') : null,
-                'user_id' => $meta['user_id'] ?? auth()->id(),
-                'conversation_id' => $meta['conversation_id'] ?? null,
-                'role' => $role,
-                'agent' => is_string($agent) ? $agent : class_basename($agent),
-                'provider' => $provider,
-                'model' => $model,
-                'input_tokens' => $usage?->promptTokens ?? 0,
-                'cached_input_tokens' => $usage?->cacheReadInputTokens ?? 0,
-                'output_tokens' => $usage?->completionTokens ?? 0,
-                'steps' => $steps,
-                'status' => $status,
-                'duration_ms' => $durationMs,
-            ]);
-        } catch (Throwable $exception) {
-            report($exception);
-        }
-    }
-
-    /**
      * Teto mensal de tokens por empresa (0 = sem limite).
      */
     public function withinMonthlyLimit(): bool
@@ -158,10 +107,7 @@ class AgentKernel
         }
 
         try {
-            $used = (int) AiUsageEvent::query()
-                ->where('tenant_id', (string) tenant('id'))
-                ->where('created_at', '>=', now()->startOfMonth())
-                ->sum(DB::raw('input_tokens + output_tokens'));
+            $used = app(AiUsageReportService::class)->tenantMonthTotals((string) tenant('id'))['total_tokens'];
         } catch (Throwable $exception) {
             report($exception);
 
@@ -169,10 +115,5 @@ class AgentKernel
         }
 
         return $used < $limit;
-    }
-
-    private function elapsedMs(int|float $startedAt): int
-    {
-        return (int) round((hrtime(true) - $startedAt) / 1_000_000);
     }
 }

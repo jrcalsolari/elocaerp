@@ -368,6 +368,30 @@ Copiar **Settings/PaymentMethods** ou **Settings/Lookup** (se for lookup genéri
 
 Além do acima: **não** crie tabela. Filtre `CommercialDocument::query()->where('type', …)` (ou STI de movimento / `financial_titles.type`). Overlay `show-*` específico. Cancelamento em vez de delete quando houver efeito financeiro/operacional. Eventos realtime no **service**. Máquina de estado no service, não no React.
 
+### Ações da tela no copiloto (automático)
+
+O copiloto de cada tela **executa** as ações que a tela oferece (criar, mudar situação, faturar, converter, reagendar...), sempre por um cartão de confirmação. Ele não tem lista fixa de ações: o motor `app/Ai/Support/ScreenActions/` descobre em tempo real as rotas da tela e o agente usa três tools genéricas (`DescribeScreenActionTool`, `LookupRecordsTool`, `ExecuteScreenActionTool`). Uma ação nova aparece no copiloto **sem tocar em código de IA**, desde que:
+
+1. tenha **rota nomeada não-GET** no prefixo da tela (`operation.sales.store`), no prefixo pai (`stock.transfer` para `stock.transfers.index`) ou num prefixo compartilhado de `config/ai_assistant.php` → `screen_actions.shared_prefixes`, com no máximo um parâmetro de registro (route model binding);
+2. valide com **FormRequest** (nunca `$request->validate()` inline): `rules()` vira o schema que o agente lê, `attributes()` vira o rótulo do cartão e as regras `exists:`/`Rule::exists` viram campos que o agente resolve por nome. Comentário de coluna vira descrição do campo;
+3. tenha **permissão no mapa** (`permissions:build-route-map`): o catálogo esconde do copiloto o que o perfil do usuário não pode fazer;
+4. devolva o resultado como a tela faz (flash `success`/`error`, `ValidationException`, exceção de domínio no service): a mensagem chega igual ao usuário.
+
+A execução passa pela própria rota (middleware, FormRequest, controller, service, eventos). Antes do cartão, o motor valida o payload e faz um **ensaio** dentro de transação desfeita, então erro de regra do service volta ao agente sem cartão. Ajustes ficam em `config/ai_assistant.php` → `screen_actions`: `exclude` (exportação, lote, anexos), `irreversible` (aviso reforçado no cartão), `no_dry_run` (efeito externo, como emissão fiscal) e `record_state` (de onde vêm as transições disponíveis do registro). Ação que exige upload de arquivo fica fora automaticamente.
+
+**Não** crie tool de IA por ação nem descreva campos no prompt do agente. Se o copiloto não enxerga uma ação, o que falta é rota, FormRequest ou permissão na tela. Medir com o modelo real: `artisan ai:eval-copilots --group=<grupo>` (consome créditos).
+
+### Log de uso de IA (tokens, custo e origem)
+
+Toda chamada a provedor de IA é gravada em `ai_usage_events` (banco central) pelo ouvinte `App\Listeners\Ai\RecordAiUsage`, que escuta os eventos do SDK (`AgentPrompted`, `AgentStreamed`, `AgentFailed`, embeddings, transcrição, voz, imagem). Os textos de entrada e saída ficam em `ai_usage_payloads`, que só usuários master veem e que é apagada depois de `ai_usage.payload_retention_days` (180 dias). Tokens e custos nunca expiram. O custo sai de `ai_model_pricings` (preço versionado por vigência e faixa de contexto) e é convertido para reais pela PTAX do dia (`exchange_rates`, comando `exchange-rates:sync`). As contas usam decimal exato, nunca float.
+
+Regras para quem cria um ponto novo que chama IA:
+
+1. **Declare a origem**: envolva a chamada em `AiUsageContext::scope(['source' => AiUsageSource::X, 'screen_key' => ..., ...], fn () => ...)`. O teste `tests/Unit/Ai/AiUsageOriginConventionTest.php` falha quando um arquivo chama o modelo sem declarar a origem. Função nova = case novo em `App\Enums\AiUsageSource`.
+2. **Não grave consumo na mão** quando a chamada passa pelo SDK: o ouvinte já grava, e gravar de novo conta em dobro. Só chamada HTTP direta, fora do SDK (ex.: `ElevenLabsTimedSpeech`), usa `AiUsageRecorder::record()`.
+3. **Modelo novo precisa de preço**: cadastre em Plataforma → Uso de IA → Tabela de preços (ou no `AiModelPricingSeeder`). Sem preço, a chamada fica com `pricing_missing` e custo nulo; depois de cadastrar, rode `ai-usage:reprice`.
+4. Limite mensal e futura franquia de tokens usam `AiUsageReportService::tenantMonthTotals()`. Não crie outra tabela de consumo.
+
 ---
 
 ## 9. Catálogo de rotas (Ziggy) e URLs
@@ -519,6 +543,7 @@ Não declare entrega sem teste da área + fluxo no browser (`http://localhost`).
 | `<Link>` no sidebar para módulo | `openTab({ route })` |
 | axios na tela Inertia | `router` / `useForm` |
 | Lógica no controller | Service + Form Request |
+| Tool de IA por ação de tela / campos no prompt | Rota + FormRequest + permissão (copiloto descobre sozinho) |
 | `window.confirm` | `useConfirm()` |
 | Polling de KPI | canal Soketi |
 | Apagar título/baixa com efeito | cancelar / estornar (registro permanece) |
@@ -569,30 +594,33 @@ Documento vivo de triagem: [`ux-audit-erp-senior.md`](ux-audit-erp-senior.md). *
 
 ### 17.1 Fluxo por tela (antes de codar)
 
-1. **Tarefa** — qual objetivo do usuário nesta rota? (ex.: “registrar locação”, não “preencher commercial_document”)
-2. **Mínimo** — quais campos são *necessários* para concluir a tarefa corretamente?
-3. **Inferir** — o que o sistema já sabe? (defaults de filial, depósito, status draft, emissão = hoje, tabela padrão)
-4. **Colapsar** — o restante vai em seção **Avançado** (`defaultOpen={false}`) ou só no **edit**
-5. **Picker** — se a ação depende de um documento origem, usar §16 (0 campos até seleção)
-6. **Listagem** — **um** mecanismo de filtro rápido (cards com valor/contagem **ou** chips, nunca os dois)
+1. **Ordem cronológica** — escreva em uma linha a sequência em que o usuário decide as coisas no mundo real (ex.: venda = filial → cliente → vendedor → itens → pagamento → entrega → observações). Campos e seções seguem essa ordem, de cima para baixo, sem voltar. Campo que filtra outro vem antes (filial → depósito, cliente → endereço de entrega, tabela → preços)
+2. **Tarefa** — qual objetivo do usuário nesta rota? (ex.: “registrar locação”, não “preencher commercial_document”)
+3. **Mínimo** — quais campos são *necessários* para concluir a tarefa corretamente?
+4. **Inferir** — o que o sistema já sabe? (última filial/depósito usados, filial principal, status draft, emissão = hoje, tabela padrão)
+5. **Agrupar** — contexto (filial, depósito, tabela) vai na `FormContextBar`; o que vem *depois* na cronologia vai em `FormDetailSection` com nome de negócio. Mesmo layout no create e no edit
+6. **Picker** — se a ação depende de um documento origem, usar §16 (0 campos até seleção)
+7. **Listagem** — **um** mecanismo de filtro rápido (cards com valor/contagem **ou** chips, nunca os dois)
 
-### 17.2 Trio Essencial → Inferência → Modo avançado
+### 17.2 Contexto → Essencial → Seções de detalhe
 
-Referências: [`RentalQuickForm`](../../resources/js/Pages/Commercial/Documents/Partials/RentalQuickForm.jsx), [`FormAdvancedSection`](../../resources/js/Components/Form/FormAdvancedSection.jsx), [`useEssentialCreateMode`](../../resources/js/hooks/useEssentialCreateMode.js).
+Referências: [`CommercialDocumentForm`](../../resources/js/Pages/Commercial/Partials/CommercialDocumentForm.jsx), [`RentalQuickForm`](../../resources/js/Pages/Commercial/Documents/Partials/RentalQuickForm.jsx), [`FormContextBar`](../../resources/js/Components/Form/FormContextBar.jsx), [`FormDetailSection`](../../resources/js/Components/Form/FormDetailSection.jsx), [`formSummary`](../../resources/js/utils/formSummary.js), [`useEssentialCreateMode`](../../resources/js/hooks/useEssentialCreateMode.js).
 
-| Camada | Create | Edit |
-|--------|--------|------|
-| **Essencial** | Só o mínimo da tarefa + CTA claro (ex.: adicionar item) | Form completo |
-| **Inferência** | Defaults silenciosos: filial principal, depósito, draft, emissão=hoje | Idem quando seguro |
-| **Modo avançado** | `FormAdvancedSection` colapsado (`defaultOpen={false}`) | Campos visíveis conforme necessidade |
+| Camada | Componente | Comportamento (create **e** edit) |
+|--------|------------|-----------------------------------|
+| **1. Contexto** | `FormContextBar` (chips no topo) | Filial, depósito, tabela de preço — a 1ª decisão. Sempre visível; chip some quando há uma única opção (`hasChoice`); fica vermelho e abre sozinho se tiver erro. Lembra a última escolha por tenant (`rememberContext`/`readRememberedContext`) |
+| **2. Essencial** | `FormSection` normal | Obrigatórios + decisões iniciais da tarefa, na ordem cronológica (ex.: cliente → vendedor → período). Meta **≤ 6 campos** no 1º paint |
+| **3. Detalhe** | `FormDetailSection` | Seções recolhidas com **nome de negócio** (Pagamento, Entrega, Classificação, Observações…), na ordem cronológica. Cabeçalho mostra **resumo dos valores** (`summarizeFields`) ou “Opcional”; abre sozinha se houver erro em `fields`; lembra aberta/fechada (`persistKey`) |
 
 Regras:
 
-- Meta **≤ 6 campos visíveis** no 1º paint do create (contagem auditada no browser)
-- Se só existe 1 filial/depósito/tabela, **não mostrar** no create — usar `hideWhenSingleOption()` + default no `useForm`
-- Copy da seção essencial deve dizer o que o sistema preenche sozinho
-- Rótulo unificado da seção colapsada: **Modo avançado** (não “Cadastro completo” / “Operação e cadastro”)
-- **Modo avançado = só opcionais / inferidos.** Proibido `required` (asterisco) dentro de `FormAdvancedSection`. Campo obrigatório sem default seguro fica no essencial; com default silencioso pode ficar no avançado **sem** marcar `required`
+- **Ordem cronológica primeiro**: um campo decidido cedo no fluxo (ex.: vendedor na venda) fica no essencial, na sua posição, mesmo sendo opcional
+- **Proibido** o rótulo genérico “Modo avançado” (ou “Avançado”, “Cadastro completo”). Toda seção recolhida tem nome do assunto
+- **Proibido** campo de contexto (filial, depósito, tabela) dentro de seção recolhida — vai na `FormContextBar`
+- **Proibido** `required` dentro de `FormDetailSection`. Campo obrigatório pelo tenant numa seção → `defaultOpen` quando exigido, ou mover ao essencial
+- Create e edit usam **a mesma árvore**; no edit os resumos já vêm preenchidos
+- Copy da seção essencial deve dizer o que vem depois (ex.: “Pagamento, entrega e canal vêm depois dos itens.”)
+- Nenhuma seção com só 1 campo, salvo campo grande (observações, endereço)
 
 ### 17.3 Padrão listagem — filtro e ação
 
@@ -610,7 +638,7 @@ Uma **frente por PR**; reteste browser mínimo (list + Novo + 1 show).
 
 | Onda | Frente | Forms / telas | Meta |
 |------|--------|---------------|------|
-| **UX-W1** | F1 Parceiros | `PartnerForm` por papel | Create e edição: Nome + CPF/CNPJ + contato; endereço principal na 1ª aba; resto no modo avançado (aberto na edição); endereços extras na aba Endereços |
+| **UX-W1** | F1 Parceiros | `PartnerForm` por papel | Create e edição: Nome + CPF/CNPJ + contato; endereço principal na 1ª aba; resto em seções de detalhe nomeadas (Endereço, Contato adicional, Documentos, Classificação); endereços extras na aba Endereços |
 | **UX-W2** | F1 Produto / filial | `ProductForm`, `Branches/Index` | Identificação + 1 toggle; resto abas/colapsado |
 | **UX-W3** | F2 Documentos | `CommercialDocumentForm` (venda, orçamento, O.S.) | Mesmo padrão locação |
 | **UX-W4** | F3 Operação | Compras, envio, O.S. overlay | Picker onde há origem; create enxuto |

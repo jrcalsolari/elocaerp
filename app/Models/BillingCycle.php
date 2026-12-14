@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class BillingCycle extends Model
 {
+    use HasStatusDefinition;
+
     protected $fillable = [
         'commercial_document_id',
         'cycle_number',

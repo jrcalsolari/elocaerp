@@ -68,10 +68,12 @@ const CopilotLauncher = forwardRef(function CopilotLauncher({
         onOpen?.();
     };
 
+    // QA2-X-007: com um overlay aberto o botão fica acima dele, mas sobe acima do rodapé do modal
+    // (Salvar/Atualizar ficam no canto inferior direito) para nunca cobrir uma ação.
     return (
         <div
             ref={ref}
-            className={`fixed bottom-6 right-6 ${elevated ? 'z-[210]' : 'z-40'} transition duration-300 ${open ? 'pointer-events-none scale-90 opacity-0' : 'opacity-100'}`}
+            className={`fixed right-6 ${elevated ? 'bottom-24 z-[210]' : 'bottom-6 z-40'} transition duration-300 ${open ? 'pointer-events-none scale-90 opacity-0' : 'opacity-100'}`}
             {...(dataTour ? { 'data-tour': dataTour } : {})}
         >
             {showIntro && (

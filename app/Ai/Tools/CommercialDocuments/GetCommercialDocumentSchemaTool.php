@@ -36,7 +36,7 @@ class GetCommercialDocumentSchemaTool implements Tool
             return $error;
         }
 
-        $graph = $this->catalog->resolveGraph('commercial', 0, self::TABLES);
+        $graph = $this->catalog->resolveGraph('commercial', 1, self::TABLES);
         $tables = [];
 
         foreach (self::TABLES as $table) {

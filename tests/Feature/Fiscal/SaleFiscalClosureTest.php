@@ -37,7 +37,7 @@ test('cancela a venda e devolve o número quando não há NF posterior', functio
         $fiscal = fiscalNote($sale, $branch, '2', 'rejected');
         sequenceAt($branch, 3);
 
-        app(EntityCancellationService::class)->cancel($sale);
+        app(EntityCancellationService::class)->cancel($sale, reason: 'Teste de cancelamento');
         $fiscal = $fiscal->fresh();
 
         return [
@@ -67,7 +67,7 @@ test('não devolve nem retransmite número quando já existe NF autorizada poste
         $authorized = fiscalNote($laterSale, $branch, '4', 'authorized');
         sequenceAt($branch, 5);
 
-        app(EntityCancellationService::class)->cancel($sale);
+        app(EntityCancellationService::class)->cancel($sale, reason: 'Teste de cancelamento');
 
         return [
             'status' => $rejected->fresh()->status,
@@ -96,7 +96,7 @@ test('inutiliza a faixa na UF que ainda exige quando o número já foi pulado', 
         fiscalNote($later, $branch, '4', 'authorized');
         sequenceAt($branch, 5);
 
-        app(EntityCancellationService::class)->cancel($sale);
+        app(EntityCancellationService::class)->cancel($sale, reason: 'Teste de cancelamento');
         $fiscal = $fiscal->fresh();
 
         return [
@@ -118,7 +118,7 @@ test('número já inutilizado na SEFAZ não volta para a sequência', function (
         $fiscal = fiscalNote($sale, $branch, '2', 'rejected', '206');
         sequenceAt($branch, 3);
 
-        app(EntityCancellationService::class)->cancel($sale);
+        app(EntityCancellationService::class)->cancel($sale, reason: 'Teste de cancelamento');
         $fiscal = $fiscal->fresh();
 
         return [
@@ -147,13 +147,13 @@ test('não cancela a venda com NF autorizada ou pendente', function () {
         $pendingBlocked = false;
 
         try {
-            $service->cancel($authorizedSale);
+            $service->cancel($authorizedSale, reason: 'Teste de cancelamento');
         } catch (CancellationBlockedException) {
             $authorizedBlocked = true;
         }
 
         try {
-            $service->cancel($pendingSale);
+            $service->cancel($pendingSale, reason: 'Teste de cancelamento');
         } catch (CancellationBlockedException) {
             $pendingBlocked = true;
         }

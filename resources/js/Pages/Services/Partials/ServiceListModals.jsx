@@ -2,11 +2,11 @@ import FormModalLayout from '@/Layouts/FormModalLayout';
 import ModalLoadingState from '@/Components/ModalLoadingState';
 import { ServiceCreateForm } from '@/Pages/Services/Partials/ServiceCreateForm';
 import { ServiceEditForm } from '@/Pages/Services/Partials/ServiceEditForm';
-import { modalRecordReady } from '@/hooks/useWorkspaceModal';
+import { modalRecordReady, useStickyModalProps } from '@/hooks/useWorkspaceModal';
 
 export default function ServiceListModals({
     modal,
-    modalProps,
+    modalProps: incomingModalProps,
     onClose,
     onSuccess,
     relationKey = null,
@@ -14,6 +14,9 @@ export default function ServiceListModals({
     editTitle = 'Editar serviço',
     zIndex = 200,
 }) {
+    // QA2-X-003: 422 no salvar não deixa o overlay preso em "Carregando dados...".
+    const modalProps = useStickyModalProps(modal, incomingModalProps, 'service');
+
     if (!modal?.type) {
         return null;
     }

@@ -2,9 +2,12 @@
 
 namespace App\Http\Requests\Operation;
 
+use App\Enums\AssetStatus;
+use App\Enums\CommercialDocumentType;
 use App\Models\Product;
 use App\Support\ProductStockRules;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class StoreShipmentRequest extends FormRequest
@@ -20,7 +23,7 @@ class StoreShipmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'commercial_document_id' => ['required', 'exists:commercial_documents,id'],
+            'commercial_document_id' => ['required', Rule::exists('commercial_documents', 'id')->where('type', CommercialDocumentType::Rental->value)],
             'branch_id' => ['nullable', 'exists:branches,id'],
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'carrier_id' => ['nullable', 'exists:partners,id'],
@@ -29,7 +32,10 @@ class StoreShipmentRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'exists:products,id'],
-            'items.*.asset_id' => ['nullable', 'exists:assets,id'],
+            'items.*.asset_id' => [
+                'nullable',
+                Rule::exists('assets', 'id')->whereIn('status', [AssetStatus::Available->value, AssetStatus::Reserved->value, AssetStatus::Allocated->value]),
+            ],
             'items.*.quantity' => ['required', 'numeric', 'min:0.0001'],
         ];
     }
@@ -42,6 +48,7 @@ class StoreShipmentRequest extends FormRequest
         return [
             'commercial_document_id.required' => 'Selecione a locação do envio.',
             'commercial_document_id.exists' => 'A locação informada não foi encontrada.',
+            'items.*.asset_id.exists' => 'O bem precisa estar disponível (ou reservado para esta locação) para ser enviado.',
         ];
     }
 
@@ -83,6 +90,13 @@ class StoreShipmentRequest extends FormRequest
                         $validator->errors()->add(
                             "items.{$index}.asset_id",
                             'Selecione o bem seriado para envio.',
+                        );
+                    }
+
+                    if ((float) ($item['quantity'] ?? 0) !== 1.0) {
+                        $validator->errors()->add(
+                            "items.{$index}.quantity",
+                            'Bem seriado sai um por linha: use quantidade 1 e uma linha para cada bem.',
                         );
                     }
 

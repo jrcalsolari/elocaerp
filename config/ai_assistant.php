@@ -1,5 +1,8 @@
 <?php
 
+use App\Models\CommercialDocument;
+use App\Services\Commercial\CommercialDocumentShowResolver;
+
 return [
     'fiscal_rejection_enabled' => filter_var(env('AI_ASSISTANT_FISCAL_REJECTION_ENABLED', true), FILTER_VALIDATE_BOOL),
 
@@ -60,6 +63,71 @@ return [
     */
     'exports' => [
         'max_rows' => (int) env('AI_EXPORT_MAX_ROWS', 5000),
+    ],
+
+    /*
+    | Ações de tela executadas pelos copilotos. O catálogo é descoberto das rotas da própria tela
+    | (rotas não-GET do mesmo prefixo + FormRequest + permissão): aqui ficam só exclusões e ajustes.
+    | Padrões aceitam curinga (*) e valem sobre o nome da rota.
+    */
+    'screen_actions' => [
+        // Rotas que o copiloto nunca dispara (lote, exportação, painéis internos). Ações cujo FormRequest
+        // pede arquivo (file/image/mimes) já ficam de fora automaticamente.
+        'exclude' => [
+            'api.*',
+            '*.export',
+            '*.bulk-*',
+            '*.import-xml',
+            '*.attachments.*',
+            '*.panel',
+        ],
+        // Ações com efeito externo ou difícil de desfazer: o cartão de confirmação mostra aviso reforçado.
+        'irreversible' => [
+            '*.emit',
+            '*.emit-*',
+            '*.bill',
+            '*.cancel',
+            '*.destroy',
+            '*.inutilize',
+            '*.reverse',
+            '*.generate',
+            '*.remittances.store',
+            '*.process-recurring',
+        ],
+        // Ações com efeito fora do banco (SEFAZ, banco, e-mail ao cliente): não são ensaiadas antes do cartão.
+        // As demais rodam num ensaio (transação desfeita) para o cartão só aparecer quando a tela aceitar a ação.
+        'no_dry_run' => [
+            '*.emit',
+            '*.emit-*',
+            '*.bill',
+            '*.consult',
+            '*.inutilize',
+            '*.correction',
+            '*.generate',
+            '*.remittances.store',
+            '*.process-recurring',
+            'fiscal.documents.cancel',
+        ],
+        // Prefixos de rotas compartilhadas entre telas (só entram quando vinculam o mesmo model da tela).
+        'shared_prefixes' => [
+            'commercial.documents.',
+        ],
+        // Estado do registro que a tela mostra antes de agir (ex.: transições disponíveis): model => [classe, método].
+        'record_state' => [
+            CommercialDocument::class => [CommercialDocumentShowResolver::class, 'resolve'],
+        ],
+        // Valores que o ensaio lê do registro resultante para o cartão (calculados pelo Service, ex.: preço da tabela).
+        'result_money_attributes' => [
+            'subtotal' => 'Subtotal',
+            'discount' => 'Desconto',
+            'total' => 'Total',
+            'amount' => 'Valor',
+        ],
+        // Campo do payload que recebe a nova situação nas ações de transição.
+        'transition_field' => 'status',
+        // Grupos de middleware que não se aplicam à chamada interna (sessão, CSRF, Inertia).
+        'skip_middleware' => ['web'],
+        'lookup_limit' => (int) env('AI_SCREEN_ACTION_LOOKUP_LIMIT', 8),
     ],
 
     /*

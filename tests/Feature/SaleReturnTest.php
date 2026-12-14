@@ -309,6 +309,9 @@ test('lookup de venda retorna saldo devolvível por item', function () {
             'total' => 240,
         ]);
 
+        // QA2-COM-061: só o que saiu do estoque é devolvível.
+        app(StockLedger::class)->recordSaleExit($productA, $warehouse, 2, $sale);
+
         return $sale;
     });
 
@@ -352,6 +355,9 @@ test('busca de vendas para devolução aceita filtros TQL', function () {
             'unit_price' => 200,
             'total' => 200,
         ]);
+
+        // QA2-COM-061: a busca só oferece venda com saída de estoque.
+        app(StockLedger::class)->recordSaleExit($productA, $warehouse, 1, $sale);
     });
 
     $response = $this->get(route('operation.returns.search-sales', [
@@ -369,7 +375,7 @@ test('busca de vendas para devolução aceita filtros TQL', function () {
     expect(collect($response->json('data'))->pluck('number'))->toContain('VEN-FILTER-BBB');
 });
 
-test('excluir devolução estorna títulos financeiros vinculados', function () {
+test('QA2-COM-063: devolução com efeito não se exclui; cancelar com motivo estorna títulos financeiros vinculados', function () {
     actingAsTenantUser();
 
     ['warehouse' => $warehouse, 'productA' => $productA] = createSaleReturnFixture();
@@ -391,6 +397,8 @@ test('excluir devolução estorna títulos financeiros vinculados', function () 
             'unit_price' => 120,
             'total' => 120,
         ]);
+
+        app(StockLedger::class)->recordSaleExit($productA, $warehouse, 1, $sale);
 
         return $sale->fresh('items');
     });
@@ -422,16 +430,18 @@ test('excluir devolução estorna títulos financeiros vinculados', function () 
     expect($titleId)->not->toBeNull();
 
     $this->delete(route('operation.returns.destroy', $returnId))
-        ->assertRedirect();
+        ->assertSessionHasErrors('delete');
+
+    $this->post(route('commercial.documents.cancel', $returnId), ['reason' => 'Devolução lançada por engano'])
+        ->assertSessionHasNoErrors();
 
     withTenant(function () use ($returnId, $titleId) {
-        expect(CommercialDocument::query()->whereKey($returnId)->exists())->toBeFalse();
-        expect(FinancialTitle::query()->whereKey($titleId)->exists())->toBeFalse();
-        expect(FinancialTitle::withTrashed()->whereKey($titleId)->value('status'))->toBe('cancelled');
+        expect((string) CommercialDocument::query()->whereKey($returnId)->value('status'))->toBe('cancelled');
+        expect(FinancialTitle::query()->whereKey($titleId)->value('status'))->toBe('cancelled');
     });
 });
 
-test('exclusão em lote remove múltiplas devoluções e estorna títulos', function () {
+test('QA2-COM-063: cancelamento em lote de devoluções pede motivo e estorna títulos', function () {
     actingAsTenantUser();
 
     ['warehouse' => $warehouse, 'productA' => $productA] = createSaleReturnFixture();
@@ -456,6 +466,8 @@ test('exclusão em lote remove múltiplas devoluções e estorna títulos', func
                 'unit_price' => 120,
                 'total' => 120,
             ]);
+
+            app(StockLedger::class)->recordSaleExit($productA, $warehouse, 1, $sale);
 
             return $sale->fresh('items');
         });
@@ -489,14 +501,19 @@ test('exclusão em lote remove múltiplas devoluções e estorna títulos', func
     expect($titleIds)->toHaveCount(2);
 
     $this->post(route('operation.returns.bulk-destroy'), ['ids' => $returnIds])
-        ->assertRedirect();
+        ->assertSessionHasErrors('delete');
+
+    $this->post(route('commercial.documents.bulk-cancel'), ['ids' => $returnIds])
+        ->assertSessionHasErrors('reason');
+
+    $this->post(route('commercial.documents.bulk-cancel'), ['ids' => $returnIds, 'reason' => 'Lote lançado por engano'])
+        ->assertSessionHasNoErrors();
 
     withTenant(function () use ($returnIds, $titleIds) {
-        expect(CommercialDocument::query()->whereIn('id', $returnIds)->exists())->toBeFalse();
+        expect(CommercialDocument::query()->whereIn('id', $returnIds)->pluck('status')->map(fn ($status) => (string) ($status->value ?? $status))->unique()->all())->toBe(['cancelled']);
 
         foreach ($titleIds as $titleId) {
-            expect(FinancialTitle::query()->whereKey($titleId)->exists())->toBeFalse();
-            expect(FinancialTitle::withTrashed()->whereKey($titleId)->value('status'))->toBe('cancelled');
+            expect(FinancialTitle::query()->whereKey($titleId)->value('status'))->toBe('cancelled');
         }
     });
 });

@@ -104,13 +104,14 @@ class NfsePayloadBuilder
             $lineAmount = (float) ($line['amount'] ?? 0);
             $share = $lineAmount / $lineTotal;
             $lineDiscount = FiscalRounding::money($discountShare * $share);
-            $issAmount = $this->issAmountForLine($line, $lineAmount, $lineDiscount);
             $pisAmount = FiscalRounding::money((float) ($pis['amount'] ?? 0) * $share);
             $cofinsAmount = FiscalRounding::money((float) ($cofins['amount'] ?? 0) * $share);
 
-            $vBC = max(0, FiscalRounding::money($lineAmount - $lineDiscount - $issAmount - $pisAmount - $cofinsAmount));
-            $vPis = FiscalRounding::money($vBC * $pisRate / 100);
-            $vCofins = FiscalRounding::money($vBC * $cofinsRate / 100);
+            // RN-FAT-21: base do PIS/COFINS = serviço − desconto incondicional. ISS, PIS e COFINS saem só da
+            // base do IBS/CBS (LC 214), calculada à parte no motor; o tributo nunca sai da própria base.
+            $vBC = max(0, FiscalRounding::money($lineAmount - $lineDiscount));
+            $vPis = $pisAmount > 0 ? $pisAmount : FiscalRounding::money($vBC * $pisRate / 100);
+            $vCofins = $cofinsAmount > 0 ? $cofinsAmount : FiscalRounding::money($vBC * $cofinsRate / 100);
 
             [$vRetPis, $vRetCofins, $vRetCsll] = $this->withholdingForLine($line, $withholdings);
 
@@ -211,27 +212,6 @@ class NfsePayloadBuilder
         }
 
         return $block;
-    }
-
-    /**
-     * @param  array<string, mixed>  $line
-     */
-    private function issAmountForLine(array $line, float $lineAmount, float $lineDiscount): float
-    {
-        $type = LineType::fromAlias((string) ($line['type'] ?? ''));
-        if ($type !== LineType::Service && $type !== LineType::LaborAssignment) {
-            return 0.0;
-        }
-
-        $exig = (string) ($line['iss_exigibility'] ?? '1');
-        if ($this->mapTribIssqn($exig) !== '1') {
-            return 0.0;
-        }
-
-        $issRate = (float) ($line['iss_rate'] ?? 5.0);
-        $vBC = max(0, FiscalRounding::money($lineAmount - $lineDiscount));
-
-        return FiscalRounding::money($vBC * $issRate / 100);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\InboundWebhookDeliveryStatus;
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class InboundWebhookDelivery extends Model
 {
+    use HasStatusDefinition;
+
     protected $fillable = [
         'inbound_webhook_id',
         'idempotency_key',

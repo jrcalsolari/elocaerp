@@ -27,7 +27,7 @@ class SaleNfeDanfeDeliveryService
 
         if ($authorized) {
             if (blank($authorized->xml_content)) {
-                return $this->plainFailure('A NF-e autorizada não possui XML.');
+                return $this->previewFailure('A NF-e autorizada não possui XML.');
             }
 
             return $this->danfe->toResponse($authorized);
@@ -36,19 +36,19 @@ class SaleNfeDanfeDeliveryService
         try {
             $xml = $this->preview->previewXml($commercialDocument);
         } catch (ValidationException $exception) {
-            return $this->plainFailure($this->validationMessage($exception));
+            return $this->previewFailure($this->validationMessage($exception));
         } catch (InvalidArgumentException $exception) {
-            return $this->plainFailure($exception->getMessage());
+            return $this->previewFailure($exception->getMessage());
         }
 
         try {
             $pdf = $this->danfe->renderXml($xml);
         } catch (InvalidArgumentException $exception) {
-            return $this->plainFailure($exception->getMessage());
+            return $this->previewFailure($exception->getMessage());
         } catch (\Throwable $exception) {
             report($exception);
 
-            return $this->plainFailure('Não foi possível gerar a pré-NF-e.');
+            return $this->previewFailure('Não foi possível gerar a pré-NF-e.');
         }
 
         $filename = 'pre-nfe-'.$this->fileSlug($commercialDocument).'.pdf';
@@ -95,6 +95,23 @@ class SaleNfeDanfeDeliveryService
         $safe = str_replace(['"', "\r", "\n"], '', $filename);
 
         return $this->payload->fromContents($xml, $safe, 'application/xml; charset=UTF-8');
+    }
+
+    /**
+     * QA2-COM-046: o preview mostra a pendência formatada (422, HTML) e o modal desliga Imprimir/PDF.
+     */
+    private function previewFailure(string $message): Response
+    {
+        $messages = collect(preg_split('/(?<=\.)\s+(?=\p{Lu}|")/u', trim($message)) ?: [$message])
+            ->map(fn (string $line) => trim($line))
+            ->filter()
+            ->values()
+            ->all();
+
+        return response()->view('fiscal.preview-unavailable', [
+            'title' => 'Pré-NF-e indisponível',
+            'messages' => $messages !== [] ? $messages : [$message],
+        ], 422);
     }
 
     private function plainFailure(string $message): Response

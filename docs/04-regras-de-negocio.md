@@ -14,7 +14,7 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 | RN-PAR-02 | Mesmo registro evolui lead → cliente sem duplicar | Definida |
 | RN-PAR-03 | Merge de duplicatas preserva histórico e audita operação | Definida |
 | RN-PAR-04 | Papéis simultâneos permitidos (ex.: cliente + fornecedor) | Definida |
-| RN-PAR-05 | Parceiro inativo não aparece em autocomplete de novos documentos | A definir |
+| RN-PAR-05 | Parceiro inativo não aparece no autocomplete de documentos novos, e o backend recusa (422) documento novo para ele em qualquer caminho (tela, conversão, API, IA). Documentos existentes continuam editáveis e mostram o parceiro com o selo "inativo". Decisão de 2026-12-13 (QA2-COM-031). | Definida |
 
 ---
 
@@ -53,7 +53,7 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 | RN-COM-04 | Item contratado pode existir só no nível produto | Definida |
 | RN-COM-05 | Bens seriados definidos no máximo na confirmação do envio | Definida |
 | RN-COM-06 | Desconto acima do limite exige aprovação | Definida |
-| RN-COM-07 | Proposta expirada não pode ser aceita sem renovação | A definir |
+| RN-COM-07 | Proposta expirada não pode ser aceita nem convertida sem renovação (bloqueio em todos os caminhos). Decisão de 2026-12-13 (QA2-COM-040) | Definida |
 
 ---
 
@@ -129,7 +129,7 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 | RN-FAT-18 | Ordem art. 7º-A LC 227 se mais de um instituto na operação | Definida |
 | RN-FAT-19 | NFS-e locação móvel: cTribNac 99.04.01 + bensMoveis; não usar 14.01 | Definida |
 | RN-FAT-20 | NFS-e locação imóvel: 99.03.01 + gLocacao/gAjusteBCLocImoveis | Definida |
-| RN-FAT-21 | BC NFS-e distinta da NF-e (fórmulas vServ/desc/ISS/PIS-COFINS) | Definida |
+| RN-FAT-21 | BC NFS-e distinta da NF-e: PIS/COFINS sobre vServ − desconto incondicional; ISS, PIS e COFINS saem só da base do IBS/CBS (LC 214) | Definida |
 | RN-FAT-22 | pAliqEfet 4 casas; totais IBSCBSTot; cIndOp art. 11 | Definida |
 | RN-FAT-23 | Caução fora da BC até apropriação; dano/multa/reembolso em linhas próprias | Definida |
 | RN-FAT-24 | indDest=1 quando faturamento ≠ local de uso; NIF se tomador exterior | Definida |
@@ -156,6 +156,7 @@ Regras identificadas por `RN-xxx`. Implementação validada na camada de serviç
 | RN-FAT-45 | Operador acessório não gera INSS 11% nem PCR; cessão MO (flag) sim | Definida |
 | RN-FAT-46 | Estorno de faturamento cancela o título (auditoria) e devolve o ciclo a `pending` para faturar de novo; ≠ cancelamento do ciclo | Definida |
 | RN-FAT-47 | Grupo tributário: cada imposto (ICMS padrão, IPI, PIS, COFINS, IBS/CBS/IS) e cada regra por UF aceita configurações por filial emitente e/ou naturezas de operação; no cálculo prevalece (1) filial + natureza listada, (2) filial + qualquer natureza, (3) todas as filiais + natureza listada, (4) regra geral; regra geral da filial prevalece sobre regra “todas + natureza”; ICMS por UF mescla só campos preenchidos sobre o padrão escolhido | Definida |
+| RN-FAT-48 | **NFC-e do PDV por filial (Decisão de 2026-12-14).** A emissão de NFC-e no PDV é configurada na filial (`branches.nfce_emission_enabled`, switch "Emitir NFC-e no PDV" na área fiscal da filial), não mais no tenant (a chave global `pdv.emit_nfce_mode` deixou de existir; na migração, global ligado ligou todas as filiais). Todos os caixas (`pdv_registers`) da filial seguem a filial e compartilham a mesma série e a mesma sequência de NFC-e (`fiscal_number_sequences` por filial + tipo `nfce` + série + ambiente; alocação com `lockForUpdate`, sem número repetido entre caixas). Filial ligada: a venda do PDV fica em aberto até a NFC-e ser autorizada. Filial desligada: a venda finaliza sem NFC-e. Só liga com certificado A1 válido, CSC + ID do CSC e numeração da NFC-e (série padrão, ambiente da filial); faltando algo, 422 com a lista do que falta. Filial nova nasce desligada | Definida |
 
 Matriz operacional: [15 — Matriz fiscal brasileira](15-matriz-fiscal-brasileira.md).
 
@@ -169,6 +170,14 @@ Matriz operacional: [15 — Matriz fiscal brasileira](15-matriz-fiscal-brasileir
 | RN-FIN-02 | Despesa paga imediatamente = título + baixa no mesmo fluxo | Definida |
 | RN-FIN-03 | Baixa parcial reduz saldo; estorno reverte com motivo obrigatório | Definida |
 | RN-FIN-04 | Estorno preserva registro original (compensação, não exclusão) | Definida |
+
+### Devolução de venda
+
+| ID | Regra | Status |
+|----|-------|--------|
+| RN-FIN-05 | Só se devolve o que saiu: a venda precisa estar aprovada (com baixa do estoque) ou finalizada, e cada item devolve até a quantidade que efetivamente saiu do estoque menos o já devolvido por devoluções não canceladas. Venda em rascunho, pendente ou aprovada sem baixa não é oferecida na busca e é recusada (422). Decisão de 2026-12-13 (QA2-COM-061). | Definida |
+| RN-FIN-06 | O valor devolvido (crédito do cliente = devolução − troca) primeiro abate o saldo em aberto dos títulos a receber da venda, das parcelas mais distantes para as mais próximas (a parcela zerada sem baixa é cancelada; a zerada com baixa parcial fica quitada). Só o que exceder o saldo em aberto (o que o cliente já pagou) vira valor a devolver ou crédito ao cliente; o reembolso informado não pode passar desse excedente. O cancelamento da devolução desfaz o abatimento. Decisão de 2026-12-13 (QA2-FIN-008). | Definida |
+| RN-FIN-07 | Devolução com efeito (entrada de estoque, abatimento, reembolso, troca) não se exclui: cancela-se com motivo (RN-AUD-02/05), estornando a entrada de estoque, desfazendo o abatimento, estornando as baixas do reembolso e cancelando os títulos e a venda de troca. O cancelamento é recusado se o estoque devolvido já foi consumido ou se a venda de troca tem NF-e autorizada. Só a devolução em rascunho pode ser excluída. Decisão de 2026-12-13 (QA2-COM-063). | Definida |
 
 ---
 
@@ -193,7 +202,7 @@ Matriz operacional: [15 — Matriz fiscal brasileira](15-matriz-fiscal-brasileir
 | RN-PRD-02 | Mudança de modo de controle exige validação, permissão e auditoria | Definida |
 | RN-PRD-03 | Quantitativo com estoque = quantidade + local | Definida |
 | RN-PRD-04 | Quantitativo sem estoque = contratado/enviado/retornado/em posse | Definida |
-| RN-PRD-05 | Pools venda/locação isolados; UI nunca soma saldos | Definida |
+| RN-PRD-05 | Pools venda/locação isolados para **bens seriados**; UI nunca soma saldos. **Quantitativo:** um único saldo físico (`stock_balances`), com descontos cruzados. A capacidade de locação é prateleira − reservado para venda + saídas de locação ainda não retornadas, e a venda só consome o que está na prateleira e não está comprometido com locação. Decisão de 2026-12-13 (QA2-COM-016). | Definida |
 | RN-PRD-06 | Venda quantitativa consome apenas `stock_balances` (`track=sale`) | Definida |
 | RN-PRD-07 | Venda de bem da frota exige `available`; transita para `sold` e grava `exit` rental | Definida |
 | RN-PRD-08 | Transferência quantitativa afeta apenas pool de venda | Definida |

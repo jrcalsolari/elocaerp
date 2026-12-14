@@ -55,7 +55,7 @@ test('interstate rate usa catálogo central ou heurística 7/12', function () {
     expect($result['difal']['interstate_rate'])->toBe(12.0);
 });
 
-test('RN-FAT-21 BC NFS-e desconta ISS PIS COFINS da tribFed', function () {
+test('RN-FAT-21 BC do PIS/COFINS na NFS-e é o serviço menos desconto e os valores batem com o motor', function () {
     $engine = app(TaxEngineService::class);
 
     $result = withTenant(fn () => $engine->calculate([
@@ -72,7 +72,9 @@ test('RN-FAT-21 BC NFS-e desconta ISS PIS COFINS da tribFed', function () {
         ]],
     ]));
 
-    expect($result['nfse']['tribFed']['vBCPisCofins'])->toBeLessThan(1000.0);
+    expect($result['nfse']['tribFed']['vBCPisCofins'])->toBe(1000.0)
+        ->and($result['nfse']['tribFed']['vPis'])->toBe((float) $result['legacy']['pis']['amount'])
+        ->and($result['nfse']['tribFed']['vCofins'])->toBe((float) $result['legacy']['cofins']['amount']);
 });
 
 test('contrato misto expõe tribMunLines distintas', function () {

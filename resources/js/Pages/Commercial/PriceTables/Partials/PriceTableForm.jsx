@@ -1,5 +1,5 @@
 import ToggleSwitch from '@/Components/Form/ToggleSwitch';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormActions from '@/Components/Form/FormActions';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
@@ -43,15 +43,18 @@ function mapRecordItems(items = [], periodBrackets = [], purpose = 'sale') {
 
 function PeriodBracketsEditor({ brackets, onChange, error }) {
     const [draftDays, setDraftDays] = useState('');
+    const [draftError, setDraftError] = useState('');
 
     const addBracket = () => {
         const days = Number(draftDays);
-        if (!Number.isFinite(days) || days <= 0) {
+        if (!Number.isInteger(days) || days <= 0) {
+            setDraftError('Informe um número inteiro de dias (ex.: 7, 15, 30).');
             return;
         }
 
         onChange(normalizePeriodBrackets([...brackets, days]));
         setDraftDays('');
+        setDraftError('');
     };
 
     const removeBracket = (days) => {
@@ -87,10 +90,15 @@ function PeriodBracketsEditor({ brackets, onChange, error }) {
                     <TextInput
                         type="number"
                         min={1}
+                        step={1}
+                        inputMode="numeric"
                         className="w-28"
                         placeholder="Dias"
                         value={draftDays}
-                        onChange={(e) => setDraftDays(e.target.value)}
+                        onChange={(e) => {
+                            setDraftDays(e.target.value);
+                            setDraftError('');
+                        }}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                                 e.preventDefault();
@@ -103,7 +111,7 @@ function PeriodBracketsEditor({ brackets, onChange, error }) {
                     </SecondaryButton>
                 </div>
             </div>
-            {error ? <p className="mt-2 text-sm text-rose-600">{error}</p> : null}
+            {draftError || error ? <p className="mt-2 text-sm text-rose-600">{draftError || error}</p> : null}
         </div>
     );
 }
@@ -276,15 +284,7 @@ export function PriceTableForm({
                 ) : (
                     <>
                         <FormGrid>
-                            <FormField label="Nome" required span={6} error={getFieldError(form.errors, 'name')}>
-                                <TextInput
-                                    className="block w-full"
-                                    value={form.data.name}
-                                    onChange={(e) => form.setData('name', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'name'))}
-                                />
-                            </FormField>
-                            <FormField label="Tipo" required span={2} error={getFieldError(form.errors, 'purpose')}>
+                            <FormField label="Tipo" required span={3} error={getFieldError(form.errors, 'purpose')}>
                                 <select
                                     className={`block w-full ${inputClasses}`}
                                     value={form.data.purpose}
@@ -294,6 +294,14 @@ export function PriceTableForm({
                                         <option key={option.value} value={option.value}>{option.label}</option>
                                     ))}
                                 </select>
+                            </FormField>
+                            <FormField label="Nome" required span={5} error={getFieldError(form.errors, 'name')}>
+                                <TextInput
+                                    className="block w-full"
+                                    value={form.data.name}
+                                    onChange={(e) => form.setData('name', e.target.value)}
+                                    hasError={Boolean(getFieldError(form.errors, 'name'))}
+                                />
                             </FormField>
                             <FormField label="Válida de" span={2} error={getFieldError(form.errors, 'valid_from')}>
                                 <TextInput type="date" className="block w-full" value={form.data.valid_from} onChange={(e) => form.setData('valid_from', e.target.value)} />
@@ -309,7 +317,14 @@ export function PriceTableForm({
                                 error={getFieldError(form.errors, 'period_brackets')}
                             />
                         )}
-                        <FormAdvancedSection description="Moeda e opções opcionais da tabela.">
+                        <FormDetailSection
+                            title="Moeda e padrão"
+                            icon="coins"
+                            persistKey="price-table:defaults"
+                            errors={form.errors}
+                            fields={['currency', 'is_default']}
+                            summary={[form.data.currency, form.data.is_default ? 'Tabela padrão' : null]}
+                        >
                             <FormGrid>
                                 <FormField label="Moeda" span={4} error={getFieldError(form.errors, 'currency')}>
                                     <TextInput className="block w-full" value={form.data.currency} maxLength={3} onChange={(e) => form.setData('currency', e.target.value)} />
@@ -318,7 +333,7 @@ export function PriceTableForm({
                             <div className="mt-4 flex flex-wrap items-center gap-6">
                                 <ToggleSwitch label={isRental ? 'Tabela padrão de locação' : 'Tabela padrão de venda'} checked={Boolean(form.data.is_default)} onChange={(checked) => form.setData('is_default', checked)} />
                             </div>
-                        </FormAdvancedSection>
+                        </FormDetailSection>
                     </>
                 )}
 

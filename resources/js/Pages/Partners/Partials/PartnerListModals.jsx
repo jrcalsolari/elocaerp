@@ -3,12 +3,12 @@ import ModalLoadingState from '@/Components/ModalLoadingState';
 import { PartnerCreateForm } from '@/Pages/Partners/Partials/PartnerCreateForm';
 import { PartnerEditForm } from '@/Pages/Partners/Partials/PartnerEditForm';
 import { PartnerShowPanel } from '@/Pages/Partners/Partials/PartnerShowPanel';
-import { modalRecordReady } from '@/hooks/useWorkspaceModal';
+import { modalRecordReady, useStickyModalProps } from '@/hooks/useWorkspaceModal';
 import { resolveNewEntityLabel } from '@/utils/newEntityLabel';
 
 export default function PartnerListModals({
     modal,
-    modalProps,
+    modalProps: incomingModalProps,
     partnerRole = null,
     onClose,
     onOpenModal,
@@ -16,6 +16,9 @@ export default function PartnerListModals({
     relationKey = null,
     zIndex = 200,
 }) {
+    // QA2-X-003: 422 no salvar não deixa o overlay preso em "Carregando dados...".
+    const modalProps = useStickyModalProps(modal, incomingModalProps, 'partner');
+
     if (!modal?.type) {
         return null;
     }

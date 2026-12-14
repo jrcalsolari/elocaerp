@@ -14,16 +14,19 @@ export function cellTitle(cell) {
         return 'Sem controle de estoque — saldo fictício não é exibido';
     }
 
+    // RN-DSP-02: confirmado, projetado e em risco nunca somados num número só.
     const parts = [
-        `Disponível ${formatQty(cell.available)}`,
+        `Disponível (confirmado) ${formatQty(cell.available)}`,
         `Estoque ${formatQty(cell.stock)}`,
-        `Comprometido ${formatQty(Number(cell.confirmed || 0) + Number(cell.projected || 0) + Number(cell.at_risk || 0))}`,
         `Confirmado ${formatQty(cell.confirmed)}`,
-        `Projetado ${formatQty(cell.projected)}`,
     ];
 
+    if (cell.projected > 0) {
+        parts.push(`Projetado ${formatQty(cell.projected)} (sobra ${formatQty(cell.available_projected)} se confirmar)`);
+    }
+
     if (cell.at_risk > 0) {
-        parts.push(`Em risco ${formatQty(cell.at_risk)}`);
+        parts.push(`Em risco ${formatQty(cell.at_risk)} (retorno atrasado; sobra ${formatQty(cell.available_worst)} se não voltar)`);
     }
 
     return parts.join(' · ');
@@ -53,7 +56,6 @@ export default function AvailabilityDayCell({ cell, compact = false }) {
         );
     }
 
-    const committed = Number(cell.confirmed || 0) + Number(cell.projected || 0) + Number(cell.at_risk || 0);
     const availableTone = toneText[cell.tone] ?? toneText.available;
 
     return (
@@ -65,18 +67,18 @@ export default function AvailabilityDayCell({ cell, compact = false }) {
                 emphasize
             />
             <QtyRow label={compact ? 'Est.' : 'Estoque'} value={formatQty(cell.stock)} />
-            <QtyRow label={compact ? 'Comp.' : 'Comprometido'} value={formatQty(committed)} />
+            <QtyRow label={compact ? 'Conf.' : 'Confirmado'} value={formatQty(cell.confirmed)} />
             {cell.projected > 0 && (
                 <QtyRow
                     label={compact ? 'Proj.' : 'Projetado'}
-                    value={formatQty(cell.projected)}
+                    value={`${formatQty(cell.projected)} → ${formatQty(cell.available_projected)}`}
                     tone="text-amber-700 dark:text-amber-300"
                 />
             )}
             {cell.at_risk > 0 && (
                 <QtyRow
                     label={compact ? 'Risco' : 'Em risco'}
-                    value={formatQty(cell.at_risk)}
+                    value={`${formatQty(cell.at_risk)} → ${formatQty(cell.available_worst)}`}
                     tone="text-rose-700 dark:text-rose-300"
                 />
             )}

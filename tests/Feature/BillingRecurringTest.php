@@ -299,7 +299,7 @@ test('cancelar locação cancela ciclos de faturamento pendentes', function () {
             'status' => 'pending',
         ]);
 
-        test()->post(route('commercial.documents.cancel', $rental))
+        test()->post(route('commercial.documents.cancel', $rental), ['reason' => 'Cliente desistiu da obra'])
             ->assertRedirect()
             ->assertSessionHas('success');
 

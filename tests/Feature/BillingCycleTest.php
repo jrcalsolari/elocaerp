@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\BillingCycle;
+use App\Models\CommercialDocument;
+use App\Models\FiscalDocument;
 use App\Services\Fiscal\BillingReversalService;
 use App\Services\Fiscal\BillingService;
 use Database\Seeders\DatabaseSeeder;
@@ -63,4 +65,64 @@ test('RN-FAT-46 estorno devolve ciclo a pending e permite faturar novamente', fu
     expect($payload['second_open'])->toBe('open');
     expect($payload['active_title_id'])->toBe($payload['second_title_id']);
     expect($payload['titles_count'])->toBe(2);
+});
+
+test('estorno cancela a fatura de locação e as notas não transmitidas do ciclo', function () {
+    $statuses = withTenant(function () {
+        $cycle = BillingCycle::query()->firstOrFail();
+        $cycle->update(['status' => 'pending']);
+        app(BillingService::class)->generateFromCycle($cycle);
+        $cycle->update(['status' => 'invoiced']);
+
+        app(BillingReversalService::class)->reverse($cycle->fresh());
+
+        return FiscalDocument::query()->where('billing_cycle_id', $cycle->id)->pluck('status')->unique()->values()->all();
+    });
+
+    expect($statuses)->toBe(['cancelled']);
+});
+
+test('estorno é recusado quando a nota do ciclo já foi autorizada', function () {
+    withTenant(function () {
+        $cycle = BillingCycle::query()->firstOrFail();
+        $cycle->update(['status' => 'pending']);
+        app(BillingService::class)->generateFromCycle($cycle);
+        $cycle->update(['status' => 'invoiced']);
+        $note = FiscalDocument::query()->where('billing_cycle_id', $cycle->id)->where('type', '!=', 'rental_invoice')->first()
+            ?? FiscalDocument::query()->create([
+                'type' => 'nfse',
+                'status' => 'draft',
+                'billing_cycle_id' => $cycle->id,
+                'commercial_document_id' => $cycle->commercial_document_id,
+                'total' => $cycle->amount,
+            ]);
+        $note->update(['status' => 'authorized', 'number' => '123']);
+
+        expect(fn () => app(BillingReversalService::class)->reverse($cycle->fresh()))
+            ->toThrow(InvalidArgumentException::class, 'Cancele-o no Fiscal antes de estornar');
+        expect($cycle->fresh()->status)->toBe('invoiced');
+    });
+});
+
+test('faturas de locação de contratos diferentes têm números distintos mesmo no mesmo número de ciclo', function () {
+    $numbers = withTenant(function () {
+        $first = BillingCycle::query()->firstOrFail();
+        $otherRental = CommercialDocument::query()->findOrFail($first->commercial_document_id)->replicate(['number', 'uuid']);
+        $otherRental->number = 'LOC-NUM-'.uniqid();
+        $otherRental->save();
+        $second = $first->replicate();
+        $second->commercial_document_id = $otherRental->id;
+        $second->save();
+        $cycles = collect([$first, $second]);
+
+        return $cycles->map(function (BillingCycle $cycle) {
+            $cycle->update(['status' => 'pending', 'cycle_number' => 1]);
+
+            return app(BillingService::class)->generateFromCycle($cycle->fresh())->fiscalDocument()->value('number');
+        })->all();
+    });
+
+    expect($numbers[0])->toStartWith('FAT-')
+        ->and($numbers[1])->toStartWith('FAT-')
+        ->and($numbers[0])->not->toBe($numbers[1]);
 });

@@ -25,4 +25,12 @@ class UpdateFinancialAccountRequest extends FormRequest
 
         return $this->financialAccountRules($financialAccount?->id, false);
     }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return $this->financialAccountAttributes();
+    }
 }

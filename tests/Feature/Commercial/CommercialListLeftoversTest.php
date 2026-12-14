@@ -322,12 +322,13 @@ test('propostas vencidas aparecem como propostas', function () {
             ->where('pipeline.title', 'Negociações')
             ->where('valueSummary.count_label', 'negociações')
             ->where('statusLabels.pending', 'Pendente')
-            ->missing('statusLabels.completed')
+            // QA2-X-016: negociação convertida em proposta fica "completed" e precisa do rótulo.
+            ->where('statusLabels.completed', StatusDefinitionJoin::labelFor(EntityType::CommercialDocument, 'completed'))
         );
 
     $negotiationStatus = collect($negotiations->original->getData()['page']['props']['tqlSchema']['values']['status'] ?? []);
 
-    expect($negotiationStatus->pluck('id')->all())->toBe(['draft', 'pending', 'approved', 'cancelled']);
+    expect($negotiationStatus->pluck('id')->all())->toBe(['draft', 'pending', 'approved', 'completed', 'cancelled']);
 });
 
 test('contrato ativo com fim vencido aparece no painel', function () {

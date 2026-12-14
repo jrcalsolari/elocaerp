@@ -3,7 +3,6 @@
 use App\Ai\Agents\CockpitCopilotAgent;
 use App\Ai\Agents\CostCenterCopilotAgent;
 use App\Ai\Agents\ScreenCopilotAgent;
-use App\Ai\Runtime\AgentKernel;
 use App\Ai\Runtime\ConversationHistory;
 use App\Ai\Runtime\UnfulfilledAnnouncementGuard;
 use App\Ai\Support\AiAssistantContext;
@@ -19,7 +18,6 @@ use App\Services\Ai\AiChatService;
 use Database\Seeders\DatabaseSeeder;
 use Laravel\Ai\Approvals\Approval;
 use Laravel\Ai\Messages\UserMessage;
-use Laravel\Ai\Responses\Data\Usage;
 use Laravel\Ai\Tools\Request;
 
 require_once __DIR__.'/../../Helpers/TenantHelpers.php';
@@ -147,7 +145,7 @@ test('turno do copiloto de tela registra consumo e usa o modelo do papel', funct
 
 test('limite mensal de tokens bloqueia o turno sem chamar o modelo', function () {
     config(['ai_assistant.limits.max_tokens_per_month' => 100]);
-    app(AgentKernel::class)->record('Teste', 'screen', 'openai', 'x', new Usage(90, 20), 1, 'ok', 10);
+    AiUsageEvent::factory()->forTenant('demo')->create(['input_tokens' => 90, 'output_tokens' => 20, 'total_tokens' => 110]);
     ScreenCopilotAgent::fake(['não deveria responder']);
 
     $context = AiAssistantContext::fromArray(['route' => 'settings.cost-centers.index']);

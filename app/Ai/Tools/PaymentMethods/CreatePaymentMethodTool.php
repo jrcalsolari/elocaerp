@@ -70,7 +70,7 @@ class CreatePaymentMethodTool implements Approvable, Tool
     {
         return [
             'name' => $schema->string()->description('Nome único')->required(),
-            'type' => $schema->string()->description('cash|pix|card|bank_slip|transfer'),
+            'type' => $schema->string()->description('cash|pix|card|bank_slip|transfer|other'),
             'scope' => $schema->string()->description('receivable|payable|both'),
             'financial_account_id' => $schema->string(),
             'financial_account_name' => $schema->string()->description('Nome da conta financeira existente'),

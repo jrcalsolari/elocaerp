@@ -10,6 +10,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Junta a tabela status_definitions a uma consulta para devolver o nome da situação
@@ -34,12 +35,24 @@ final class StatusDefinitionJoin
         ?string $statusColumn = null,
         string $alias = self::ALIAS,
     ): EloquentBuilder|QueryBuilder {
-        $statusColumn ??= self::baseTable($query).'.status';
+        $table = self::baseTable($query);
+        $situationColumn = $statusColumn === null ? self::situationColumn($table) : null;
+        $statusColumn ??= $table.'.status';
         $type = $entityType instanceof EntityType ? $entityType->value : $entityType;
 
-        return $query->leftJoin("status_definitions as {$alias}", function (JoinClause $join) use ($alias, $statusColumn, $type) {
-            $join->on("{$alias}.key", '=', $statusColumn)
-                ->where("{$alias}.entity_type", '=', $type);
+        return $query->leftJoin("status_definitions as {$alias}", function (JoinClause $join) use ($alias, $statusColumn, $type, $situationColumn) {
+            if ($situationColumn === null) {
+                $join->on("{$alias}.key", '=', $statusColumn)
+                    ->where("{$alias}.entity_type", '=', $type);
+
+                return;
+            }
+
+            $join->on("{$alias}.id", '=', $situationColumn)
+                ->orOn(fn (JoinClause $legacy) => $legacy
+                    ->whereNull($situationColumn)
+                    ->on("{$alias}.key", '=', $statusColumn)
+                    ->where("{$alias}.entity_type", '=', $type));
         });
     }
 
@@ -66,9 +79,21 @@ final class StatusDefinitionJoin
             ->implode(' ');
         $fallback = EntityType::CommercialDocument->value;
 
-        return $query->leftJoin("status_definitions as {$alias}", function (JoinClause $join) use ($alias, $table, $cases, $fallback) {
-            $join->on("{$alias}.key", '=', "{$table}.status")
-                ->whereRaw("{$alias}.entity_type = CASE {$table}.type {$cases} ELSE '{$fallback}' END");
+        $situationColumn = self::situationColumn($table);
+
+        return $query->leftJoin("status_definitions as {$alias}", function (JoinClause $join) use ($alias, $table, $cases, $fallback, $situationColumn) {
+            if ($situationColumn === null) {
+                $join->on("{$alias}.key", '=', "{$table}.status")
+                    ->whereRaw("{$alias}.entity_type = CASE {$table}.type {$cases} ELSE '{$fallback}' END");
+
+                return;
+            }
+
+            $join->on("{$alias}.id", '=', $situationColumn)
+                ->orOn(fn (JoinClause $legacy) => $legacy
+                    ->whereNull($situationColumn)
+                    ->on("{$alias}.key", '=', "{$table}.status")
+                    ->whereRaw("{$alias}.entity_type = CASE {$table}.type {$cases} ELSE '{$fallback}' END"));
         });
     }
 
@@ -88,6 +113,7 @@ final class StatusDefinitionJoin
         string $as = 'status_label',
     ): EloquentBuilder|QueryBuilder {
         $table = self::baseTable($query);
+        $situationColumn = $statusColumn === null ? self::situationColumn($table) : null;
         $statusColumn ??= "{$table}.status";
         $type = $entityType instanceof EntityType ? $entityType->value : $entityType;
         $base = $query instanceof EloquentBuilder ? $query->getQuery() : $query;
@@ -96,10 +122,18 @@ final class StatusDefinitionJoin
             $query->select("{$table}.*");
         }
 
+        $byKey = fn ($sub) => $sub->whereColumn('status_definitions.key', $statusColumn)
+            ->where('status_definitions.entity_type', $type);
+
         return $query->addSelect([$as => DB::table('status_definitions')
             ->select('status_definitions.label')
-            ->whereColumn('status_definitions.key', $statusColumn)
-            ->where('status_definitions.entity_type', $type)
+            ->when(
+                $situationColumn !== null,
+                fn ($sub) => $sub->where(fn ($match) => $match
+                    ->whereColumn('status_definitions.id', $situationColumn)
+                    ->orWhere(fn ($legacy) => $byKey($legacy->whereNull($situationColumn)))),
+                $byKey,
+            )
             ->limit(1)]);
     }
 
@@ -211,6 +245,22 @@ final class StatusDefinitionJoin
     public static function aggregatedLabelColumn(string $statusColumn, string $as = 'status_label', string $alias = self::ALIAS): Expression
     {
         return DB::raw("COALESCE(MAX({$alias}.label), {$statusColumn}) as {$as}");
+    }
+
+    /**
+     * Coluna da situação (status_definition_id) quando a tabela já a tem: o nome exibido é o da
+     * situação do registro, não o da base gravada em status.
+     */
+    private static function situationColumn(string $table): ?string
+    {
+        static $cache = [];
+        $key = DB::connection()->getName().':'.$table;
+
+        if (! array_key_exists($key, $cache)) {
+            $cache[$key] = Schema::hasColumn($table, 'status_definition_id');
+        }
+
+        return $cache[$key] ? "{$table}.status_definition_id" : null;
     }
 
     private static function baseTable(EloquentBuilder|QueryBuilder $query): string

@@ -5,12 +5,14 @@ namespace App\Services\Financial;
 use App\Enums\CommercialDocumentType;
 use App\Enums\EntityType;
 use App\Enums\FinancialTitleType;
+use App\Enums\PaymentMethodType;
 use App\Models\CommercialDocument;
 use App\Models\FinancialTitle;
 use App\Models\FiscalDocument;
 use App\Models\PaymentMethod;
 use App\Services\Platform\PdvSettingService;
 use App\Services\Status\StatusDefinitionService;
+use App\Support\Status\StatusModuleRegistry;
 use Illuminate\Support\Collection;
 
 class FinancialDocumentPostingService
@@ -33,15 +35,17 @@ class FinancialDocumentPostingService
             ? $document->status->value
             : (string) $document->status;
 
-        $entityType = match ($document->type) {
-            CommercialDocumentType::ServiceOrder => EntityType::ServiceOrder,
-            CommercialDocumentType::PurchaseOrder => EntityType::Purchase,
-            default => EntityType::CommercialDocument,
-        };
+        $entityType = app(StatusModuleRegistry::class)->entityTypeForRecord($document) ?? EntityType::CommercialDocument;
 
         if (! $this->statusDefinitions->affectsFinancial($entityType, $statusKey)) {
             return collect();
         }
+
+        /*
+         * QA2-FIN-001: aprovações simultâneas serializam na linha do documento antes da checagem idempotente,
+         * então só a primeira lança os títulos (a trava vale dentro da transação de quem chama).
+         */
+        CommercialDocument::query()->whereKey($document->getKey())->lockForUpdate()->first(['id']);
 
         if ($this->alreadyPosted($document)) {
             return FinancialTitle::query()
@@ -222,11 +226,16 @@ class FinancialDocumentPostingService
         Collection $payments,
     ): Collection {
         $partnerId = $this->resolvePartnerId($document, ['customer', 'client']);
-        $totalPayments = round($payments->sum(fn (array $payment) => (float) ($payment['amount'] ?? 0)), 2);
         $documentTotal = round((float) $document->total, 2);
+        ['payments' => $payments, 'change' => $change] = $this->applyCashChange($payments, $documentTotal);
+        $totalPayments = round($payments->sum(fn (array $payment) => (float) ($payment['amount'] ?? 0)), 2);
 
         if (abs($totalPayments - $documentTotal) > 0.009) {
             throw new \InvalidArgumentException('A soma dos pagamentos deve ser igual ao total da venda.');
+        }
+
+        if ($change > 0) {
+            $document->update(['metadata' => array_merge($document->metadata ?? [], ['change_amount' => $change])]);
         }
 
         $titles = collect();
@@ -286,6 +295,61 @@ class FinancialDocumentPostingService
         }
 
         return $titles;
+    }
+
+    /**
+     * QA2-COM-064: no pagamento em mais de uma forma, a soma pode passar do total só pela parte em dinheiro; o
+     * excedente é troco (limitado ao dinheiro recebido) e sai das linhas em dinheiro, da última para a primeira.
+     *
+     * @param  Collection<int, array<string, mixed>>  $payments
+     * @return array{payments: Collection<int, array<string, mixed>>, change: float}
+     */
+    public function applyCashChange(Collection $payments, float $documentTotal): array
+    {
+        $totalPayments = round($payments->sum(fn (array $payment) => (float) ($payment['amount'] ?? 0)), 2);
+        $excess = round($totalPayments - $documentTotal, 2);
+
+        if ($excess <= 0.009) {
+            return ['payments' => $payments->values(), 'change' => 0.0];
+        }
+
+        $cashNames = PaymentMethod::query()
+            ->where('type', PaymentMethodType::Cash->value)
+            ->pluck('name')
+            ->map(fn ($name) => mb_strtolower((string) $name))
+            ->push('dinheiro')
+            ->unique()
+            ->all();
+        $isCash = fn (array $payment) => in_array(mb_strtolower((string) ($payment['payment_method'] ?? '')), $cashNames, true);
+        $cashTotal = round($payments->filter($isCash)->sum(fn (array $payment) => (float) ($payment['amount'] ?? 0)), 2);
+
+        if ($excess > $cashTotal + 0.009) {
+            throw new \InvalidArgumentException(sprintf(
+                'A soma dos pagamentos passa do total da venda em R$ %s, e o troco só pode sair do dinheiro (R$ %s em dinheiro).',
+                number_format($excess, 2, ',', '.'),
+                number_format($cashTotal, 2, ',', '.'),
+            ));
+        }
+
+        $left = $excess;
+        $adjusted = $payments->values()->all();
+
+        for ($index = count($adjusted) - 1; $index >= 0 && $left > 0.009; $index--) {
+            if (! $isCash($adjusted[$index])) {
+                continue;
+            }
+
+            $amount = (float) ($adjusted[$index]['amount'] ?? 0);
+            $cut = min($amount, $left);
+            $adjusted[$index]['received_amount'] = $amount;
+            $adjusted[$index]['amount'] = round($amount - $cut, 2);
+            $left = round($left - $cut, 2);
+        }
+
+        return [
+            'payments' => collect($adjusted)->filter(fn (array $payment) => (float) ($payment['amount'] ?? 0) > 0)->values(),
+            'change' => $excess,
+        ];
     }
 
     /**
@@ -527,6 +591,17 @@ class FinancialDocumentPostingService
      */
     private function resolvePaymentMethod(array $metadata): ?PaymentMethod
     {
+        // QA2-COM-042: a forma vai pelo id; o nome fica para documentos antigos e para o PDV.
+        $methodId = $metadata['payment_method_id'] ?? null;
+
+        if (filled($methodId)) {
+            $method = PaymentMethod::query()->whereKey($methodId)->first();
+
+            if ($method !== null) {
+                return $method;
+            }
+        }
+
         $name = $metadata['payment_method'] ?? null;
 
         if (! filled($name)) {
@@ -534,8 +609,8 @@ class FinancialDocumentPostingService
         }
 
         return PaymentMethod::query()
-            ->where('name', $name)
             ->where('active', true)
+            ->where(fn ($query) => $query->where('name', $name)->orWhere('id', $name))
             ->first();
     }
 

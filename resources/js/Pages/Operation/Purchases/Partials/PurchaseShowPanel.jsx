@@ -1,3 +1,4 @@
+import StatusTransitionMenu from '@/Components/Status/StatusTransitionMenu';
 import StatusBadge from '@/Components/StatusBadge';
 import {
     RecordShowHero,
@@ -18,6 +19,7 @@ import {
     commercialDocumentTypeLabels,
 } from '@/config/constants';
 import { useConfirm } from '@/Components/ConfirmDialog';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import FiscalDocumentOriginSection from '@/Components/Fiscal/FiscalDocumentOriginSection';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
 import { reloadListData, reloadModalProps } from '@/hooks/useWorkspaceModal';
@@ -89,26 +91,34 @@ export default function PurchaseShowPanel({
         reloadWorkspacePartial({}, ['modalProps']);
     };
 
-    const handleTransition = (status) => {
-        router.post(route('operation.purchases.transition', purchase.id), { status }, {
+    const handleCancel = async () => {
+        // QA2-COM-055 (RN-AUD-05): o diálogo pede o motivo; o confirm devolve o texto digitado.
+        const reason = await confirm({
+            title: 'Cancelar compra?',
+            message: 'A compra será marcada como cancelada. Estoque e títulos em aberto serão estornados quando aplicável.',
+            confirmLabel: 'Sim, cancelar',
+            cancelLabel: 'Voltar',
+            prompt: documentCancelReasonPrompt,
+        });
+
+        if (!reason) {
+            return;
+        }
+
+        router.post(route('commercial.documents.cancel', purchase.id), { reason }, {
             preserveScroll: true,
             onSuccess: reloadPurchase,
         });
     };
 
-    const handleCancel = async () => {
-        const accepted = await confirm({
-            title: 'Cancelar compra?',
-            message: 'A compra será marcada como cancelada. Estoque e títulos em aberto serão estornados quando aplicável.',
-            confirmLabel: 'Sim, cancelar',
-            cancelLabel: 'Voltar',
-        });
+    const handleTransition = (status) => {
+        if (status === 'cancelled') {
+            handleCancel();
 
-        if (!accepted) {
             return;
         }
 
-        router.post(route('commercial.documents.cancel', purchase.id), {}, {
+        router.post(route('operation.purchases.transition', purchase.id), { status }, {
             preserveScroll: true,
             onSuccess: reloadPurchase,
         });
@@ -178,12 +188,17 @@ export default function PurchaseShowPanel({
                 title={purchase.number || 'Compra'}
                 subtitle={supplierParty?.partner?.name ?? 'Sem fornecedor'}
                 badge={(
-                    <StatusBadge
+                    <StatusTransitionMenu
+                        entityType="purchase"
+                        recordId={purchase.id}
+                        onChanged={reloadPurchase}
+                        fallback={<StatusBadge
                         entityType="purchase"
                         value={purchase.status}
                         labels={commercialDocumentStatusLabels}
                         tones={commercialDocumentStatusTones}
                         size="lg"
+                    />}
                     />
                 )}
                 amount={formatMoney(total)}

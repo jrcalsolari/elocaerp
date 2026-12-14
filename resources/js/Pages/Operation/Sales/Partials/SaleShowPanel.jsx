@@ -1,3 +1,4 @@
+import StatusTransitionMenu from '@/Components/Status/StatusTransitionMenu';
 import StatusBadge from '@/Components/StatusBadge';
 import FiscalDocumentOriginSection from '@/Components/Fiscal/FiscalDocumentOriginSection';
 import FiscalEmissionSetupAlert from '@/Components/Fiscal/FiscalEmissionSetupAlert';
@@ -17,6 +18,7 @@ import {
     commercialDocumentTypeLabels,
 } from '@/config/constants';
 import { useConfirm } from '@/Components/ConfirmDialog';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
 import { formatMoney } from '@/utils/money';
 import { formatDate } from '@/utils/datetime';
@@ -46,7 +48,9 @@ export default function SaleShowPanel({
 }) {
     const confirm = useConfirm();
     const { open: openPrintPreview } = usePrintPreview();
-    const fiscalReadiness = usePage().props.fiscalEmissionReadiness;
+    const pageFiscalReadiness = usePage().props.fiscalEmissionReadiness;
+    // QA2-COM-056: aviso e trava pela filial da venda (billing.fiscal_readiness), não pela filial principal.
+    const fiscalReadiness = billing && 'fiscal_readiness' in billing ? billing.fiscal_readiness : pageFiscalReadiness;
 
     if (!sale) {
         return null;
@@ -191,18 +195,20 @@ export default function SaleShowPanel({
     };
 
     const handleCancel = async () => {
-        const accepted = await confirm({
+        // QA2-COM-055 (RN-AUD-05): o diálogo pede o motivo; o confirm devolve o texto digitado.
+        const reason = await confirm({
             title: 'Cancelar venda?',
             message: 'A venda será marcada como cancelada e permanecerá no histórico.',
             confirmLabel: 'Sim, cancelar',
             cancelLabel: 'Voltar',
+            prompt: documentCancelReasonPrompt,
         });
 
-        if (!accepted) {
+        if (!reason) {
             return;
         }
 
-        router.post(route('commercial.documents.cancel', sale.id), {}, {
+        router.post(route('commercial.documents.cancel', sale.id), { reason }, {
             preserveScroll: true,
             onSuccess: reloadSale,
         });
@@ -244,11 +250,13 @@ export default function SaleShowPanel({
         canCancel && { key: 'cancel', label: 'Cancelar venda', icon: 'ban', variant: 'danger', onClick: handleCancel },
     ];
 
-    const titlesTotal = titles.reduce((sum, title) => sum + Number(title.amount ?? 0), 0);
+    // QA2-FIN-005 (RN-FIN-01): título cancelado fica na lista, com a situação, mas fora do total lançado.
+    const activeTitles = titles.filter((title) => title.status !== 'cancelled');
+    const titlesTotal = activeTitles.reduce((sum, title) => sum + Number(title.amount ?? 0), 0);
 
     return (
         <div className="space-y-5">
-            {billing?.can_bill && <FiscalEmissionSetupAlert documentType="nfe" />}
+            {billing?.can_bill && <FiscalEmissionSetupAlert documentType="nfe" readiness={fiscalReadiness} />}
             <RecordShowHero
                 theme={themeFromStatus(sale.status)}
                 eyebrow={commercialDocumentTypeLabels[sale.type] ?? 'Venda'}
@@ -256,12 +264,17 @@ export default function SaleShowPanel({
                 title={sale.number || 'Venda'}
                 subtitle={customerParty?.partner?.name}
                 badge={(
-                    <StatusBadge
+                    <StatusTransitionMenu
+                        entityType="sale"
+                        recordId={sale.id}
+                        onChanged={reloadSale}
+                        fallback={<StatusBadge
                         entityType="sale"
                         value={sale.status}
                         labels={commercialDocumentStatusLabels}
                         tones={commercialDocumentStatusTones}
                         size="lg"
+                    />}
                     />
                 )}
                 amount={formatMoney(sale.total)}
@@ -271,7 +284,7 @@ export default function SaleShowPanel({
                 facts={[
                     { label: 'Emissão', icon: 'calendar', value: formatDate(sale.issue_date) },
                     { label: 'Itens', icon: 'boxes-stacked', value: String(items.length) },
-                    { label: 'Títulos', icon: 'wallet', value: titles.length ? String(titles.length) : 'Nenhum' },
+                    { label: 'Títulos', icon: 'wallet', value: activeTitles.length ? String(activeTitles.length) : 'Nenhum' },
                     {
                         label: 'NF-e',
                         icon: 'file-invoice',
@@ -303,8 +316,11 @@ export default function SaleShowPanel({
                                             className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 px-3 py-2 text-sm dark:bg-gray-800/50"
                                         >
                                             <span className="min-w-0 truncate text-gray-700 dark:text-gray-300">{title.description}</span>
-                                            <span className="shrink-0 font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                                                {formatMoney(title.amount)}
+                                            <span className="flex shrink-0 items-center gap-2">
+                                                <StatusBadge entityType="financial_title" value={title.status} />
+                                                <span className={`font-semibold tabular-nums ${title.status === 'cancelled' ? 'text-gray-400 line-through' : 'text-gray-900 dark:text-gray-100'}`}>
+                                                    {formatMoney(title.amount)}
+                                                </span>
                                             </span>
                                         </li>
                                     ))}

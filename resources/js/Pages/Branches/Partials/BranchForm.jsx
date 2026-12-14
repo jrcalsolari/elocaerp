@@ -3,10 +3,11 @@ import FormAlert from '@/Components/Form/FormAlert';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import MaskedInput from '@/Components/Form/MaskedInput';
 import ModuleTabsShell from '@/Components/ModuleTabsShell';
 import Select from '@/Components/Form/Select';
+import ToggleSwitch from '@/Components/Form/ToggleSwitch';
 import TextInput from '@/Components/TextInput';
 import ToggleGroup, { ToggleOption } from '@/Components/Form/ToggleGroup';
 import { brazilianStates } from '@/config/brazilianStates';
@@ -66,6 +67,7 @@ function branchFormData(record = null) {
         fiscal_environment: record?.fiscal_environment ?? 'homologation',
         csc: record?.csc ?? '',
         csc_id: record?.csc_id ?? '',
+        nfce_emission_enabled: Boolean(record?.nfce_emission_enabled),
         resp_tec_cnpj: record?.inf_resp_tec?.CNPJ ?? '',
         resp_tec_contato: record?.inf_resp_tec?.xContato ?? '',
         resp_tec_email: record?.inf_resp_tec?.email ?? '',
@@ -139,7 +141,10 @@ function buildPayload(data, record, relationKey) {
     };
 }
 
-export default function BranchForm({ record = null, attendance = null, certificateInfo = null, relationKey = 'branch', onCancel, onSuccess }) {
+export default function BranchForm({ record = null, attendance = null, certificateInfo = null, cscInfo = null, nfceEmissionInfo = null, relationKey = 'branch', onCancel, onSuccess }) {
+    const cscConfigured = Boolean(cscInfo?.configured);
+    const nfceGaps = nfceEmissionInfo?.gaps ?? [];
+    const nfceRegisters = nfceEmissionInfo?.registers ?? [];
     const isEdit = Boolean(record?.id);
     const showEssentialCreate = useEssentialCreateMode(record?.id);
     const formId = useId();
@@ -158,6 +163,7 @@ export default function BranchForm({ record = null, attendance = null, certifica
 
     const form = useForm(branchFormData({
         ...record,
+        csc_id: record?.csc_id ?? cscInfo?.csc_id,
         attendance: attendance ?? record?.attendance,
     }));
 
@@ -165,7 +171,7 @@ export default function BranchForm({ record = null, attendance = null, certifica
         () => ({
             dados: ['document', 'name', 'trade_name', 'phone', 'email', 'is_main', 'active'],
             endereco: ['zip_code', 'street', 'number', 'complement', 'neighborhood', 'city', 'address', 'address_state', 'ibge_code'],
-            fiscal: ['crt', 'tax_regime', 'state_registration', 'municipal_registration', 'cnae', 'fiscal_environment', 'csc', 'csc_id', 'inf_resp_tec'],
+            fiscal: ['crt', 'tax_regime', 'state_registration', 'municipal_registration', 'cnae', 'fiscal_environment', 'csc', 'csc_id', 'nfce_emission_enabled', 'inf_resp_tec'],
             certificado: ['certificate', 'certificate_password'],
             locacao: ['rental_iss_policy', 'rental_pis_mode', 'rental_billing_mode'],
             atendimento: ['attendance'],
@@ -177,6 +183,7 @@ export default function BranchForm({ record = null, attendance = null, certifica
     useEffect(() => {
         form.setData(branchFormData({
             ...record,
+            csc_id: record?.csc_id ?? cscInfo?.csc_id,
             attendance: attendance ?? record?.attendance,
         }));
         form.clearErrors();
@@ -297,181 +304,95 @@ export default function BranchForm({ record = null, attendance = null, certifica
 
             <ModuleTabsShell tabs={tabsForShell} activeTab={activeTab} onTabChange={setActiveTab}>
                 {activeTab === 'dados' && (
-                    showEssentialCreate ? (
-                        <>
-                            <FormSection
-                                title="Identificação"
-                                icon="building"
-                                description="Nome e CNPJ para começar. Complete o cadastro depois de salvar."
-                                collapsible={false}
-                            >
-                                <FormGrid>
-                                    <FormField
-                                        label="CNPJ"
-                                        span={4}
-                                        error={getFieldError(form.errors, 'document') || cnpjLookupError}
-                                        hint="Busca dados ao sair do campo"
-                                    >
-                                        <div className="relative">
-                                            <MaskedInput
-                                                mask={MASKS.cnpj}
-                                                className={`block w-full${cnpjLoading ? ' pr-8' : ''}`}
-                                                value={form.data.document}
-                                                onChange={(e) => form.setData('document', e.target.value)}
-                                                onBlur={handleCnpjBlur}
-                                                hasError={Boolean(getFieldError(form.errors, 'document') || cnpjLookupError)}
-                                                aria-busy={cnpjLoading}
-                                            />
-                                            {cnpjLoading && (
-                                                <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-indigo-600" aria-hidden>
-                                                    <i className="fa-solid fa-spinner fa-spin" />
-                                                </span>
-                                            )}
-                                        </div>
-                                    </FormField>
-                                    <FormField label="Razão social" required span={8} error={getFieldError(form.errors, 'name')}>
-                                        <TextInput
-                                            className="block w-full"
-                                            value={form.data.name}
-                                            onChange={(e) => form.setData('name', e.target.value)}
-                                            hasError={Boolean(getFieldError(form.errors, 'name'))}
-                                        />
-                                    </FormField>
-                                </FormGrid>
-                            </FormSection>
-                            <FormAdvancedSection description="Contatos, endereço, fiscal e demais abas.">
-                                <FormGrid>
-                                    <FormField label="Nome fantasia" span={6} error={getFieldError(form.errors, 'trade_name')}>
-                                        <TextInput
-                                            className="block w-full"
-                                            value={form.data.trade_name}
-                                            onChange={(e) => form.setData('trade_name', e.target.value)}
-                                        />
-                                    </FormField>
-                                    <FormField label="Telefone" span={3} error={getFieldError(form.errors, 'phone')}>
-                                        <MaskedInput
-                                            mask={MASKS.phone}
-                                            className="block w-full"
-                                            value={form.data.phone}
-                                            onChange={(e) => form.setData('phone', e.target.value)}
-                                        />
-                                    </FormField>
-                                    <FormField label="E-mail" span={3} error={getFieldError(form.errors, 'email')}>
-                                        <TextInput
-                                            type="email"
-                                            className="block w-full"
-                                            value={form.data.email}
-                                            onChange={(e) => form.setData('email', e.target.value)}
-                                            hasError={Boolean(getFieldError(form.errors, 'email'))}
-                                        />
-                                    </FormField>
-                                    <div className="col-span-12">
-                                        <ToggleGroup
-                                            title="Situação da filial"
-                                            description="A matriz é a unidade principal do tenant e não pode ser excluída."
-                                        >
-                                            <ToggleOption
-                                                label="Matriz"
-                                                description="Unidade principal da empresa"
-                                                checked={form.data.is_main}
-                                                onChange={(checked) => form.setData('is_main', checked)}
-                                            />
-                                            <ToggleOption
-                                                label="Ativa"
-                                                description="Disponível para uso operacional e fiscal"
-                                                checked={form.data.active}
-                                                onChange={(checked) => form.setData('active', checked)}
-                                            />
-                                        </ToggleGroup>
-                                    </div>
-                                </FormGrid>
-                            </FormAdvancedSection>
-                        </>
-                    ) : (
-                    <FormSection
-                        title="Identificação"
-                        icon="building"
-                        description="CNPJ, razão social e contatos da filial."
-                        collapsible={false}
-                    >
-                        <FormGrid>
-                            <FormField
-                                label="CNPJ"
-                                span={3}
-                                error={getFieldError(form.errors, 'document') || cnpjLookupError}
-                                hint="Busca dados ao sair do campo"
-                            >
-                                <div className="relative">
-                                    <MaskedInput
-                                        mask={MASKS.cnpj}
-                                        className={`block w-full${cnpjLoading ? ' pr-8' : ''}`}
-                                        value={form.data.document}
-                                        onChange={(e) => form.setData('document', e.target.value)}
-                                        onBlur={handleCnpjBlur}
-                                        hasError={Boolean(getFieldError(form.errors, 'document') || cnpjLookupError)}
-                                        aria-busy={cnpjLoading}
-                                    />
-                                    {cnpjLoading && (
-                                        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-indigo-600" aria-hidden>
-                                            <i className="fa-solid fa-spinner fa-spin" />
-                                        </span>
-                                    )}
-                                </div>
-                            </FormField>
-                            <FormField label="Razão social" required span={5} error={getFieldError(form.errors, 'name')}>
-                                <TextInput
-                                    className="block w-full"
-                                    value={form.data.name}
-                                    onChange={(e) => form.setData('name', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'name'))}
-                                />
-                            </FormField>
-                            <FormField label="Nome fantasia" span={4} error={getFieldError(form.errors, 'trade_name')}>
-                                <TextInput
-                                    className="block w-full"
-                                    value={form.data.trade_name}
-                                    onChange={(e) => form.setData('trade_name', e.target.value)}
-                                />
-                            </FormField>
-                            <FormField label="Telefone" span={3} error={getFieldError(form.errors, 'phone')}>
-                                <MaskedInput
-                                    mask={MASKS.phone}
-                                    className="block w-full"
-                                    value={form.data.phone}
-                                    onChange={(e) => form.setData('phone', e.target.value)}
-                                />
-                            </FormField>
-                            <FormField label="E-mail" span={5} error={getFieldError(form.errors, 'email')}>
-                                <TextInput
-                                    type="email"
-                                    className="block w-full"
-                                    value={form.data.email}
-                                    onChange={(e) => form.setData('email', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'email'))}
-                                />
-                            </FormField>
-                            <div className="col-span-12">
-                                <ToggleGroup
-                                    title="Situação da filial"
-                                    description="A matriz é a unidade principal do tenant e não pode ser excluída."
+                    <div className="space-y-4">
+                        <FormSection
+                            title="Identificação"
+                            icon="building"
+                            description="O CNPJ busca razão social, contatos e endereço automaticamente."
+                            collapsible={false}
+                        >
+                            <FormGrid>
+                                <FormField
+                                    label="CNPJ"
+                                    span={4}
+                                    error={getFieldError(form.errors, 'document') || cnpjLookupError}
+                                    hint="Busca dados ao sair do campo"
                                 >
-                                    <ToggleOption
-                                        label="Matriz"
-                                        description="Unidade principal da empresa"
-                                        checked={form.data.is_main}
-                                        onChange={(checked) => form.setData('is_main', checked)}
+                                    <div className="relative">
+                                        <MaskedInput
+                                            mask={MASKS.cnpj}
+                                            className={`block w-full${cnpjLoading ? ' pr-8' : ''}`}
+                                            value={form.data.document}
+                                            onChange={(e) => form.setData('document', e.target.value)}
+                                            onBlur={handleCnpjBlur}
+                                            hasError={Boolean(getFieldError(form.errors, 'document') || cnpjLookupError)}
+                                            aria-busy={cnpjLoading}
+                                        />
+                                        {cnpjLoading && (
+                                            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-indigo-600" aria-hidden>
+                                                <i className="fa-solid fa-spinner fa-spin" />
+                                            </span>
+                                        )}
+                                    </div>
+                                </FormField>
+                                <FormField label="Razão social" required span={8} error={getFieldError(form.errors, 'name')}>
+                                    <TextInput
+                                        className="block w-full"
+                                        value={form.data.name}
+                                        onChange={(e) => form.setData('name', e.target.value)}
+                                        hasError={Boolean(getFieldError(form.errors, 'name'))}
                                     />
-                                    <ToggleOption
-                                        label="Ativa"
-                                        description="Disponível para uso operacional e fiscal"
-                                        checked={form.data.active}
-                                        onChange={(checked) => form.setData('active', checked)}
+                                </FormField>
+                                <FormField label="Nome fantasia" span={6} error={getFieldError(form.errors, 'trade_name')}>
+                                    <TextInput
+                                        className="block w-full"
+                                        value={form.data.trade_name}
+                                        onChange={(e) => form.setData('trade_name', e.target.value)}
                                     />
-                                </ToggleGroup>
-                            </div>
-                        </FormGrid>
-                    </FormSection>
-                    )
+                                </FormField>
+                                <FormField label="Telefone" span={3} error={getFieldError(form.errors, 'phone')}>
+                                    <MaskedInput
+                                        mask={MASKS.phone}
+                                        className="block w-full"
+                                        value={form.data.phone}
+                                        onChange={(e) => form.setData('phone', e.target.value)}
+                                    />
+                                </FormField>
+                                <FormField label="E-mail" span={3} error={getFieldError(form.errors, 'email')}>
+                                    <TextInput
+                                        type="email"
+                                        className="block w-full"
+                                        value={form.data.email}
+                                        onChange={(e) => form.setData('email', e.target.value)}
+                                        hasError={Boolean(getFieldError(form.errors, 'email'))}
+                                    />
+                                </FormField>
+                            </FormGrid>
+                        </FormSection>
+                        <FormDetailSection
+                            title="Situação"
+                            icon="toggle-on"
+                            persistKey="branch:status"
+                            errors={form.errors}
+                            fields={['is_main', 'active']}
+                            summary={[form.data.is_main ? 'Matriz' : 'Filial', form.data.active ? 'Ativa' : 'Inativa']}
+                        >
+                            <ToggleGroup description="A matriz é a unidade principal do tenant e não pode ser excluída.">
+                                <ToggleOption
+                                    label="Matriz"
+                                    description="Unidade principal da empresa"
+                                    checked={form.data.is_main}
+                                    onChange={(checked) => form.setData('is_main', checked)}
+                                />
+                                <ToggleOption
+                                    label="Ativa"
+                                    description="Disponível para uso operacional e fiscal"
+                                    checked={form.data.active}
+                                    onChange={(checked) => form.setData('active', checked)}
+                                />
+                            </ToggleGroup>
+                        </FormDetailSection>
+                    </div>
                 )}
 
                 {activeTab === 'endereco' && (
@@ -651,9 +572,17 @@ export default function BranchForm({ record = null, attendance = null, certifica
                             collapsible={false}
                         >
                             <FormGrid>
-                                <FormField label="CSC" span={8} error={getFieldError(form.errors, 'csc')} hint="Código de Segurança do Contribuinte">
+                                <FormField
+                                    label="CSC"
+                                    span={8}
+                                    error={getFieldError(form.errors, 'csc')}
+                                    hint={cscConfigured
+                                        ? 'CSC configurado. Por segurança ele não é exibido; deixe em branco para manter ou digite um novo para substituir.'
+                                        : 'Código de Segurança do Contribuinte'}
+                                >
                                     <TextInput
                                         className="block w-full font-mono"
+                                        placeholder={cscConfigured ? '•••••••• configurado' : undefined}
                                         value={form.data.csc}
                                         onChange={(e) => form.setData('csc', e.target.value)}
                                         hasError={Boolean(getFieldError(form.errors, 'csc'))}
@@ -666,6 +595,31 @@ export default function BranchForm({ record = null, attendance = null, certifica
                                         onChange={(e) => form.setData('csc_id', e.target.value)}
                                         hasError={Boolean(getFieldError(form.errors, 'csc_id'))}
                                     />
+                                </FormField>
+                                <FormField span={12} error={getFieldError(form.errors, 'nfce_emission_enabled')}>
+                                    <ToggleSwitch
+                                        label="Emitir NFC-e no PDV"
+                                        description={nfceRegisters.length > 0
+                                            ? `Vale para todos os caixas da filial (${nfceRegisters.join(', ')}), com a mesma série e numeração de NFC-e. A venda do PDV só é confirmada quando a NFC-e é autorizada.`
+                                            : 'Vale para todos os caixas da filial, com a mesma série e numeração de NFC-e. A venda do PDV só é confirmada quando a NFC-e é autorizada.'}
+                                        checked={form.data.nfce_emission_enabled}
+                                        onChange={(checked) => form.setData('nfce_emission_enabled', checked)}
+                                    />
+                                    {!form.data.nfce_emission_enabled && !isEdit && (
+                                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                                            Para ligar, salve a filial e configure o certificado A1, o CSC e a numeração da NFC-e.
+                                        </p>
+                                    )}
+                                    {!nfceEmissionInfo?.enabled && isEdit && nfceGaps.length > 0 && (
+                                        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                                            <p className="font-medium">Para ligar a NFC-e nesta filial, falta:</p>
+                                            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                                                {nfceGaps.map((gap) => (
+                                                    <li key={gap}>{gap}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
                                 </FormField>
                             </FormGrid>
                         </FormSection>

@@ -58,6 +58,8 @@ export default function AvailabilityPeriodBar({
         }
     }, [open, rentStart, rentEnd, startDate, endDate]);
 
+    const draftInvalid = Boolean(draftStart && draftEnd && draftEnd < draftStart);
+    const [consultedError, setConsultedError] = useState('');
     const consultedDays = daysBetween(startDate, endDate);
     const activeConsulted = presets.find((preset) => preset.days === consultedDays)?.key ?? null;
     const rentalLabel = formatRange(rentStart, rentEnd);
@@ -94,17 +96,42 @@ export default function AvailabilityPeriodBar({
                     <input
                         type="date"
                         value={startDate ?? ''}
-                        onChange={(event) => onConsultedStart(event.target.value)}
+                        onChange={(event) => {
+                            const value = event.target.value;
+
+                            if (value && endDate && value > endDate) {
+                                setConsultedError('O início não pode ser depois do fim do período consultado.');
+                                return;
+                            }
+
+                            setConsultedError('');
+                            onConsultedStart(value);
+                        }}
                         className="rounded-md border-gray-300 py-1 text-xs shadow-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                         aria-label="Início do período consultado"
                     />
                     <input
                         type="date"
                         value={endDate ?? ''}
-                        onChange={(event) => onConsultedEnd(event.target.value)}
+                        onChange={(event) => {
+                            const value = event.target.value;
+
+                            if (value && startDate && value < startDate) {
+                                setConsultedError('O fim deve ser igual ou posterior ao início do período consultado.');
+                                return;
+                            }
+
+                            setConsultedError('');
+                            onConsultedEnd(value);
+                        }}
                         className="rounded-md border-gray-300 py-1 text-xs shadow-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                         aria-label="Fim do período consultado"
                     />
+                    {consultedError ? (
+                        <span role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                            {consultedError}
+                        </span>
+                    ) : null}
                 </>
             )}
 
@@ -154,6 +181,11 @@ export default function AvailabilityPeriodBar({
                                 />
                             </label>
                         </div>
+                        {draftInvalid ? (
+                            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+                                O fim da locação deve ser igual ou posterior ao início.
+                            </p>
+                        ) : null}
                     </div>
                     <FormModalFooter>
                         <div className="flex w-full flex-wrap items-center justify-between gap-3">
@@ -173,8 +205,9 @@ export default function AvailabilityPeriodBar({
                                 </SecondaryButton>
                                 <PrimaryButton
                                     type="button"
+                                    disabled={draftInvalid}
                                     onClick={() => {
-                                        if (draftStart && draftEnd) {
+                                        if (draftStart && draftEnd && !draftInvalid) {
                                             onApplyRental(draftStart, draftEnd);
                                         }
                                         setOpen(false);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Field;
 use App\Enums\EntityType;
 use App\Http\Controllers\Concerns\RequiresFieldModule;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Field\RescheduleFieldVisitRequest;
 use App\Models\FieldTechnician;
 use App\Models\FieldVisit;
 use App\Services\Field\FieldGpsService;
@@ -161,13 +162,11 @@ class FieldDispatchController extends Controller
         })->all();
     }
 
-    public function reschedule(Request $request, FieldVisit $fieldVisit): RedirectResponse
+    public function reschedule(RescheduleFieldVisitRequest $request, FieldVisit $fieldVisit): RedirectResponse
     {
         $this->authorize('field.dispatch.view');
 
-        $data = $request->validate([
-            'scheduled_at' => ['required', 'date'],
-        ]);
+        $data = $request->validated();
 
         $fieldVisit->update(['scheduled_at' => $data['scheduled_at']]);
         app(FieldSlaService::class)->applyToVisit($fieldVisit->fresh());

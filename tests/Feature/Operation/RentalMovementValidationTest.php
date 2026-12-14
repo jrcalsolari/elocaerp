@@ -424,3 +424,18 @@ test('TQL Enviado em filtra por occurred_at', function () {
                 && $ids->doesntContain((string) $other->id);
         }));
 });
+
+test('retorno recusa condição que a tela não oferece em vez de tratar o item como bom', function () {
+    ['onRental' => $product, 'warehouse' => $warehouse] = rentalMovementProduct();
+    $rental = rentalWithItem($product);
+
+    actingAsTenantUser();
+
+    $this->from(route('operation.rental-returns.index'))
+        ->post(route('operation.rental-returns.store'), [
+            'commercial_document_id' => $rental->id,
+            'warehouse_id' => $warehouse->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'condition' => 'avariado']],
+        ])
+        ->assertSessionHasErrors('items.0.condition');
+});

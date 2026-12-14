@@ -21,6 +21,7 @@ import {
     serviceOrderPriorityLabels,
 } from '@/config/constants';
 import { useCancelListPage } from '@/hooks/useCancelListPage';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
 import { useConfirm } from '@/Components/ConfirmDialog';
 import { router } from '@inertiajs/react';
@@ -76,6 +77,9 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, createFo
         ],
         cancelRoute: (id) => route('operation.service-orders.cancel', id),
         bulkCancelRoute: route('operation.service-orders.bulk-cancel'),
+        // QA2-COM-055 (RN-AUD-05): cancelar O.S. (linha e lote) pede o motivo.
+        cancelPrompt: documentCancelReasonPrompt,
+        bulkCancelPrompt: documentCancelReasonPrompt,
         entityLabel: 'ordem de serviço',
         canCancelRow: (row) => row.status !== 'cancelled' && row.status !== 'completed',
         onEdit: handleEdit,

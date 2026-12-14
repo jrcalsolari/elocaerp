@@ -4,6 +4,7 @@ namespace App\Support\Commercial;
 
 use App\Models\CommercialDocument;
 use App\Models\PaymentMethod;
+use App\Models\Warehouse;
 
 class QuotationConversionContext
 {
@@ -16,7 +17,8 @@ class QuotationConversionContext
         $metadata = $document->metadata ?? [];
 
         $context = [
-            'warehouse_id' => $document->warehouse_id,
+            // QA2-COM-050 (RN-DSP-01): sem depósito gravado, o padrão da filial do orçamento.
+            'warehouse_id' => $document->warehouse_id ?: Warehouse::defaultIdForBranch($document->branch_id),
             'payment_method' => $metadata['payment_method'] ?? null,
             'payment_method_id' => $metadata['payment_method_id'] ?? null,
             'payment_terms' => $metadata['payment_terms'] ?? 'cash',

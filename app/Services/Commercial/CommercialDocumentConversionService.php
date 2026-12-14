@@ -8,8 +8,10 @@ use App\Enums\CommercialItemIntent;
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentItem;
 use App\Services\Organization\DocumentSequenceService;
+use App\Services\Stock\SaleStockReservationService;
 use App\Support\Commercial\QuotationConversionContext;
 use App\Support\Commercial\QuotationItemClassifier;
+use App\Support\Partner\InactivePartnerGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -39,7 +41,12 @@ class CommercialDocumentConversionService
         $this->assertAllowed($source->type, $targetType);
 
         return DB::transaction(function () use ($source, $targetType, $overrides) {
+            // QA2-COM-036: a origem é travada e relida dentro da transação; a segunda conversão concorrente vê "convertido".
+            $source = $this->lockSourceForConversion($source);
+            $this->assertNotConverted($source);
+            $this->assertProposalInForce($source);
             $source->load(['items', 'parties']);
+            InactivePartnerGuard::assertActive($this->customerId($source), 'convert');
 
             $branchId = $overrides['branch_id'] ?? $source->branch_id;
             $supplierId = $overrides['supplier_id'] ?? null;
@@ -125,25 +132,32 @@ class CommercialDocumentConversionService
             throw new InvalidArgumentException('Documento informado não é um orçamento.');
         }
 
-        $preview = QuotationItemClassifier::preview($source);
+        return DB::transaction(function () use ($source, $overrides) {
+            /*
+             * QA2-COM-036: idempotência. O orçamento é travado (lockForUpdate) e relido dentro da transação, e só então
+             * a situação é conferida: das conversões simultâneas, a primeira converte e as demais recebem
+             * "Este orçamento já foi convertido.".
+             */
+            $source = $this->lockSourceForConversion($source);
+            $preview = QuotationItemClassifier::preview($source);
 
-        if (! $preview['can_convert']) {
-            throw new InvalidArgumentException($preview['block_reason'] ?? 'Este orçamento não pode ser convertido.');
-        }
+            if (! $preview['can_convert']) {
+                throw new InvalidArgumentException($preview['block_reason'] ?? 'Este orçamento não pode ser convertido.');
+            }
 
-        $context = QuotationConversionContext::fromDocument($source, $overrides);
-        $missing = QuotationConversionContext::missingFields($source, $context);
+            $context = QuotationConversionContext::fromDocument($source, $overrides);
+            $missing = QuotationConversionContext::missingFields($source, $context);
 
-        if ($missing !== []) {
-            throw ValidationException::withMessages(
-                collect($missing)
-                    ->map(fn (string $label) => "Informe {$label} para converter o orçamento.")
-                    ->all(),
-            );
-        }
+            if ($missing !== []) {
+                throw ValidationException::withMessages(
+                    collect($missing)
+                        ->map(fn (string $label) => "Informe {$label} para converter o orçamento.")
+                        ->all(),
+                );
+            }
 
-        return DB::transaction(function () use ($source, $context) {
             $source->load(['items.product', 'parties']);
+            InactivePartnerGuard::assertActive($this->customerId($source), 'convert');
 
             $saleItems = [];
             $rentalItems = [];
@@ -161,13 +175,14 @@ class CommercialDocumentConversionService
             }
 
             $created = [];
+            $shares = $this->splitAmounts($source, $saleItems, $rentalItems);
 
             if ($saleItems !== []) {
-                $created[] = $this->cloneQuotationSlice($source, CommercialDocumentType::Sale, $saleItems, $context);
+                $created[] = $this->cloneQuotationSlice($source, CommercialDocumentType::Sale, $saleItems, $context, $shares['sale']);
             }
 
             if ($rentalItems !== []) {
-                $created[] = $this->createRentalFromQuotation($source, $rentalItems, $context);
+                $created[] = $this->createRentalFromQuotationOrExplain($source, $rentalItems, $context, $shares['rental']);
             }
 
             $source->update(['status' => CommercialDocumentStatus::Completed->value]);
@@ -177,21 +192,50 @@ class CommercialDocumentConversionService
     }
 
     /**
+     * QA2-COM-022: a locação gerada pela conversão passa pelas mesmas regras da tela (RentalService →
+     * RentalAvailabilityGuard). O erro por item vira uma mensagem única no modal de conversão, com o produto.
+     *
      * @param  list<CommercialDocumentItem>  $items
+     * @param  array<string, mixed>  $context
      */
+    private function createRentalFromQuotationOrExplain(CommercialDocument $source, array $items, array $context, array $share): CommercialDocument
+    {
+        try {
+            return $this->createRentalFromQuotation($source, $items, $context, $share);
+        } catch (ValidationException $exception) {
+            $lines = collect($exception->errors())
+                ->map(function (array $messages, string $field) use ($items) {
+                    $message = (string) ($messages[0] ?? '');
+
+                    if (preg_match('/^items\.(\d+)\./', $field, $match) !== 1) {
+                        return $message;
+                    }
+
+                    $item = array_values($items)[(int) $match[1]] ?? null;
+                    $label = $item?->product?->name ?? $item?->description;
+
+                    return filled($label) ? "{$label}: {$message}" : $message;
+                })
+                ->values()
+                ->all();
+
+            throw ValidationException::withMessages(['convert' => implode(' ', $lines)]);
+        }
+    }
+
     /**
      * @param  list<CommercialDocumentItem>  $items
      * @param  array<string, mixed>  $context
+     * @param  array{discount: float, freight: float}  $share
      */
     private function createRentalFromQuotation(
         CommercialDocument $source,
         array $items,
         array $context,
+        array $share,
     ): CommercialDocument {
-        $customerId = $source->parties->firstWhere('role', 'customer')?->partner_id
-            ?? $source->parties->firstWhere('role', 'client')?->partner_id;
+        $customerId = $this->customerId($source);
         $salespersonId = $source->parties->firstWhere('role', 'salesperson')?->partner_id;
-        $ratio = $this->sliceRatio($source, $items);
 
         $contractTerms = array_merge(
             array_filter($source->only(self::CONTRACT_TERM_COLUMNS), fn ($value) => $value !== null),
@@ -203,13 +247,15 @@ class CommercialDocumentConversionService
             'partner_id' => $customerId,
             'salesperson_id' => $salespersonId,
             'branch_id' => $source->branch_id,
-            'warehouse_id' => $source->warehouse_id,
+            // QA2-COM-050: o depósito do contexto de conversão (escolhido, gravado ou padrão da filial).
+            'warehouse_id' => ($context['warehouse_id'] ?? null) ?: $source->warehouse_id,
             'parent_id' => $source->id,
             'issue_date' => $source->issue_date?->toDateString() ?? now()->toDateString(),
             'start_date' => $context['start_date'],
             'end_date' => $context['end_date'] ?? null,
             'notes' => $source->notes,
-            'discount' => round((float) ($source->discount ?? 0) * $ratio, 2),
+            'discount' => $share['discount'],
+            'freight_amount' => $share['freight'],
             'sales_channel_id' => $source->sales_channel_id,
             'payment_method_id' => $context['payment_method_id'] ?? null,
             'billing_next_due_date' => $context['billing_next_due_date'],
@@ -274,13 +320,13 @@ class CommercialDocumentConversionService
         CommercialDocument $source,
         CommercialDocumentType $targetType,
         array $items,
-        array $context = [],
+        array $context,
+        array $share,
     ): CommercialDocument {
         $itemsData = $this->mapSliceItems($items);
         $subtotal = (float) collect($itemsData)->sum('total');
-        $ratio = $this->sliceRatio($source, $items);
-        $discount = round((float) ($source->discount ?? 0) * $ratio, 2);
-        $freight = round((float) ($source->freight_amount ?? 0) * $ratio, 2);
+        $discount = $share['discount'];
+        $freight = $share['freight'];
 
         $clone = CommercialDocument::query()->create([
             'type' => $targetType,
@@ -319,7 +365,95 @@ class CommercialDocumentConversionService
             ]);
         }
 
+        // QA2-COM-047: a venda gerada pela conversão reserva o estoque como a venda criada pela tela (RN-PRD-06).
+        if ($targetType === CommercialDocumentType::Sale && filled($clone->warehouse_id)) {
+            app(SaleStockReservationService::class)->ensureReserved($clone->fresh('items.product'));
+        }
+
         return $clone->fresh(['items', 'parties', 'parent']);
+    }
+
+    /**
+     * QA2-COM-035: desconto e frete do orçamento misto são rateados pelo valor dos itens, sem perder centavo:
+     * a venda leva a parte proporcional arredondada e a locação leva o resto, então a soma dos documentos gerados
+     * é igual ao total do orçamento.
+     *
+     * @param  list<CommercialDocumentItem>  $saleItems
+     * @param  list<CommercialDocumentItem>  $rentalItems
+     * @return array{sale: array{discount: float, freight: float}, rental: array{discount: float, freight: float}}
+     */
+    private function splitAmounts(CommercialDocument $source, array $saleItems, array $rentalItems): array
+    {
+        $discount = round((float) ($source->discount ?? 0), 2);
+        $freight = round((float) ($source->freight_amount ?? 0), 2);
+
+        if ($rentalItems === []) {
+            $sale = ['discount' => $discount, 'freight' => $freight];
+
+            return ['sale' => $sale, 'rental' => ['discount' => 0.0, 'freight' => 0.0]];
+        }
+
+        if ($saleItems === []) {
+            return ['sale' => ['discount' => 0.0, 'freight' => 0.0], 'rental' => ['discount' => $discount, 'freight' => $freight]];
+        }
+
+        $ratio = $this->sliceRatio($source, $saleItems);
+        $saleDiscount = round($discount * $ratio, 2);
+        $saleFreight = round($freight * $ratio, 2);
+
+        return [
+            'sale' => ['discount' => $saleDiscount, 'freight' => $saleFreight],
+            'rental' => ['discount' => round($discount - $saleDiscount, 2), 'freight' => round($freight - $saleFreight, 2)],
+        ];
+    }
+
+    /**
+     * Relê a origem com trava de linha. Precisa estar dentro de DB::transaction.
+     */
+    private function lockSourceForConversion(CommercialDocument $source): CommercialDocument
+    {
+        return CommercialDocument::query()->whereKey($source->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    private function assertNotConverted(CommercialDocument $source): void
+    {
+        $status = $source->status instanceof CommercialDocumentStatus ? $source->status->value : (string) $source->status;
+
+        if ($status === CommercialDocumentStatus::Completed->value) {
+            throw new InvalidArgumentException('Este documento já foi convertido.');
+        }
+
+        if ($status === CommercialDocumentStatus::Cancelled->value) {
+            throw new InvalidArgumentException('Documento cancelado não pode ser convertido.');
+        }
+    }
+
+    /**
+     * RN-COM-07 (QA2-COM-040, decisão de 2026-12-13): proposta vencida não é aceita nem convertida sem renovar a validade.
+     */
+    private function assertProposalInForce(CommercialDocument $source): void
+    {
+        if ($source->type !== CommercialDocumentType::Proposal || $source->valid_until === null) {
+            return;
+        }
+
+        if ($source->valid_until->toDateString() < now()->toDateString()) {
+            throw ValidationException::withMessages([
+                'convert' => sprintf(
+                    'A proposta %s venceu em %s. Renove a validade antes de converter.',
+                    $source->number,
+                    $source->valid_until->format('d/m/Y'),
+                ),
+            ]);
+        }
+    }
+
+    private function customerId(CommercialDocument $source): ?string
+    {
+        $source->loadMissing('parties');
+
+        return $source->parties->firstWhere('role', 'customer')?->partner_id
+            ?? $source->parties->firstWhere('role', 'client')?->partner_id;
     }
 
     private function assertAllowed(CommercialDocumentType $from, CommercialDocumentType $to): void

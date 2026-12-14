@@ -12,6 +12,7 @@ use App\Services\Commercial\CommercialDocumentStatusService;
 use App\Services\Financial\FinancialDocumentPostingService;
 use App\Services\Fiscal\AutoFiscalEmissionService;
 use App\Services\Fiscal\FiscalDocumentService;
+use App\Services\Fiscal\FiscalEmissionReadinessService;
 use App\Services\Fiscal\FiscalSettingService;
 use App\Services\Stock\SaleStockReservationService;
 use Illuminate\Support\Collection;
@@ -193,6 +194,8 @@ class SaleBillingService
 
         $fiscal = $this->serializeFiscal($this->primarySaleNfe($sale->loadMissing('fiscalDocuments')));
         $financePosted = $this->postingService->alreadyPosted($sale);
+        // QA2-COM-056: o aviso e a trava de certificado usam a filial da venda, não a filial principal.
+        $fiscalReadiness = app(FiscalEmissionReadinessService::class)->summaryForDocumentBranch($sale->branch_id);
 
         try {
             $this->assertCanBill($sale, skipApprovedCheck: true);
@@ -205,6 +208,7 @@ class SaleBillingService
                 'primary_fiscal' => $fiscal,
                 'finance_posted' => $financePosted,
                 'bill_action' => null,
+                'fiscal_readiness' => $fiscalReadiness,
             ];
         }
 
@@ -224,6 +228,7 @@ class SaleBillingService
             'bill_action' => $canBill ? ($refiscalize ? 'refiscalize' : ($resend ? 'resend' : 'bill')) : null,
             'can_generate_return' => app(SaleReopeningService::class)->hasAuthorizedSaleNfe($sale),
             'can_reopen_for_edit' => app(SaleReopeningService::class)->canReopenForEditing($sale),
+            'fiscal_readiness' => $fiscalReadiness,
         ];
     }
 
@@ -327,6 +332,9 @@ class SaleBillingService
             'status' => $document->status instanceof \BackedEnum ? $document->status->value : (string) $document->status,
             'number' => $document->number,
             'access_key' => $document->access_key,
+            // QA2-X-020: o painel da venda mostra o código e o motivo da rejeição (cStat/xMotivo).
+            'status_code' => $document->status_code,
+            'status_message' => $document->status_message,
             'total' => $document->total,
             'issue_date' => $document->issue_date?->toDateString(),
             'partner' => $document->relationLoaded('partner') && $document->partner

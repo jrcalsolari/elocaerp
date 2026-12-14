@@ -12,6 +12,8 @@ use App\Http\Controllers\Concerns\ExportsCatalogList;
 use App\Http\Controllers\Concerns\InteractsWithFormRequiredFields;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BulkDestroyRequest;
+use App\Http\Requests\Commercial\BulkCancelCommercialDocumentsRequest;
+use App\Http\Requests\Commercial\CancelCommercialDocumentRequest;
 use App\Http\Requests\Operation\StoreServiceOrderRequest;
 use App\Http\Requests\Operation\TransitionServiceOrderRequest;
 use App\Http\Requests\Operation\UpdateServiceOrderRequest;
@@ -30,6 +32,7 @@ use App\Models\Warehouse;
 use App\Services\Commercial\CommercialDocumentSummaryService;
 use App\Services\Financial\FinancialDocumentPostingService;
 use App\Services\Fiscal\FiscalDocumentService;
+use App\Services\Fiscal\FiscalEmissionReadinessService;
 use App\Services\Fiscal\FiscalSettingService;
 use App\Services\Operation\ServiceOrderDashboard;
 use App\Services\Operation\ServiceOrderService;
@@ -50,8 +53,10 @@ use App\Support\Tql\ServiceOrderTqlFields;
 use App\Support\Tql\TqlRelationValues;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ServiceOrderController extends Controller
@@ -176,7 +181,12 @@ class ServiceOrderController extends Controller
     ): RedirectResponse {
         abort_unless($commercialDocument->type === CommercialDocumentType::ServiceOrder, 404);
 
-        $order = $this->statusService->transition($commercialDocument, $request->validated('status'));
+        try {
+            $order = $this->statusService->transition($commercialDocument, $request->validated('status'), $request->validated('reason'));
+        } catch (InvalidArgumentException $exception) {
+            // QA2-COM-060: transição proibida (POST direto, aba com estado velho) volta 422 com a mensagem, não 500.
+            throw ValidationException::withMessages(['status' => $exception->getMessage()]);
+        }
         $label = StatusDefinition::query()
             ->where('entity_type', EntityType::ServiceOrder)
             ->where('key', $order->status instanceof \BackedEnum ? $order->status->value : $order->status)
@@ -203,20 +213,23 @@ class ServiceOrderController extends Controller
         return back()->with('success', "NFS-e {$document->status} — transmissão iniciada.");
     }
 
-    public function cancel(CommercialDocument $commercialDocument): RedirectResponse
+    public function cancel(CommercialDocument $commercialDocument, CancelCommercialDocumentRequest $request): RedirectResponse
     {
         abort_unless($commercialDocument->type === CommercialDocumentType::ServiceOrder, 404);
 
         try {
-            $order = $this->statusService->transition($commercialDocument, 'cancelled');
+            $order = $this->statusService->transition($commercialDocument, 'cancelled', $request->validated('reason'));
 
             return back()->with('success', "O.S. {$order->number} cancelada.");
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             return back()->withErrors(['cancel' => $exception->getMessage()]);
         }
     }
 
-    public function bulkCancel(BulkDestroyRequest $request): RedirectResponse
+    /**
+     * QA2-COM-055 (RN-AUD-05): o lote de O.S. pede o motivo (BulkCancelCommercialDocumentsRequest) e o grava em cada O.S.
+     */
+    public function bulkCancel(BulkCancelCommercialDocumentsRequest $request): RedirectResponse
     {
         $orders = CommercialDocument::query()
             ->where('type', CommercialDocumentType::ServiceOrder)
@@ -231,8 +244,8 @@ class ServiceOrderController extends Controller
             }
 
             try {
-                $this->statusService->transition($order, 'cancelled');
-            } catch (\InvalidArgumentException) {
+                $this->statusService->transition($order, 'cancelled', $request->validated('reason'));
+            } catch (InvalidArgumentException) {
                 // Ignora transições inválidas no lote; demais registros seguem.
             }
         }
@@ -295,6 +308,8 @@ class ServiceOrderController extends Controller
             'record' => $record,
             'transitions' => $this->statusService->availableTransitions($record),
             'hasFinancialPosting' => $this->postingService->alreadyPosted($record),
+            // QA2-COM-056: pendências fiscais da filial da O.S., não da filial principal.
+            'fiscalReadiness' => app(FiscalEmissionReadinessService::class)->summaryForDocumentBranch($record->branch_id),
             'canCancel' => ! in_array(
                 $record->status instanceof \BackedEnum ? $record->status->value : $record->status,
                 ['cancelled', 'completed'],

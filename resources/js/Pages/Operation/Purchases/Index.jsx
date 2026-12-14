@@ -15,6 +15,7 @@ import { router } from '@inertiajs/react';
 import { useCallback, useMemo, useState } from 'react';
 import { commercialPurchaseColumns } from '@/config/commercialDocumentListColumns';
 import { logisticsDashboardAside, logisticsDashboardTop } from '@/Pages/Operation/Partials/LogisticsScreenLinks';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 
 const listOnly = ['items', 'filters', 'tqlSchema', 'fieldLabels', 'createFormProps', 'modalProps', 'kanban', 'summary', 'valueSummary'];
 
@@ -45,6 +46,8 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, createFo
         rows: items?.data ?? [],
         cancelRoute: (id) => route('commercial.documents.cancel', id),
         bulkCancelRoute: route('commercial.documents.bulk-cancel'),
+        bulkCancelPrompt: documentCancelReasonPrompt,
+        cancelPrompt: documentCancelReasonPrompt,
         destroyRoute: (id) => route('operation.purchases.destroy', id),
         bulkDestroyRoute: route('operation.purchases.bulk-destroy'),
         entityLabel: 'compra',

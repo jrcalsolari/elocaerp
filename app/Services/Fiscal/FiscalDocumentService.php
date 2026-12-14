@@ -21,6 +21,13 @@ class FiscalDocumentService
         private readonly SaleStockReservationService $saleStockReservation,
     ) {}
 
+    /**
+     * cStat em que a SEFAZ já registrou o número (denegação, duplicidade, inutilização): a reemissão pega outro.
+     *
+     * @var list<string>
+     */
+    private const NUMBER_CONSUMED_STATUS_CODES = ['110', '204', '205', '206', '301', '302', '303', '539'];
+
     public function emit(FiscalDocument $document, bool $async = true): FiscalDocument
     {
         if ($document->status === 'authorized') {
@@ -79,22 +86,57 @@ class FiscalDocumentService
                 $this->saleStockReservation->fulfill($sale);
             }
 
-            if ($document->status === 'rejected' && (string) $document->status_code !== '656') {
-                $document->update([
-                    'status' => 'draft',
-                    'status_code' => null,
-                    'status_message' => null,
-                    'number' => null,
-                    'access_key' => null,
-                    'protocol' => null,
-                    'receipt' => null,
-                    'authorized_at' => null,
-                ]);
-                $document = $document->fresh();
-            }
+            $document = $this->prepareRejectedForReissue($document);
 
             return $this->emit($document, $async);
         });
+    }
+
+    /**
+     * QA2-COM-057: NF-e rejeitada nunca foi autorizada, então a reemissão do mesmo documento volta a rascunho
+     * mantendo número e série (sem lacuna na numeração). O número só é descartado quando a SEFAZ já o registrou
+     * (duplicidade, inutilização, denegação) ou quando a filial mudou de ambiente. Consumo indevido (656) segue
+     * bloqueado até a espera. A rejeição anterior fica no histórico (`metadata.previous_rejections`).
+     */
+    public function prepareRejectedForReissue(FiscalDocument $document): FiscalDocument
+    {
+        $code = trim((string) $document->status_code);
+
+        if ((string) $document->status !== 'rejected' || $code === '656') {
+            return $document;
+        }
+
+        $document->loadMissing('branch');
+        $branchEnvironment = $document->branch?->fiscal_environment ?? 'homologation';
+        $keepNumber = filled($document->number)
+            && ! in_array($code, self::NUMBER_CONSUMED_STATUS_CODES, true)
+            && (blank($document->environment) || $document->environment === $branchEnvironment);
+
+        $metadata = (array) ($document->metadata ?? []);
+        $metadata['previous_rejections'] = array_values(array_merge((array) ($metadata['previous_rejections'] ?? []), [[
+            'number' => $document->number,
+            'series' => $document->series,
+            'status_code' => $code !== '' ? $code : null,
+            'status_message' => $document->status_message,
+            'rejected_at' => $document->updated_at?->toIso8601String(),
+            'number_reused' => $keepNumber,
+        ]]));
+
+        $document->update([
+            'status' => 'draft',
+            'status_code' => null,
+            'status_message' => null,
+            'number' => $keepNumber ? $document->number : null,
+            'environment' => $keepNumber ? $document->environment : null,
+            'issue_date' => now()->toDateString(),
+            'access_key' => null,
+            'protocol' => null,
+            'receipt' => null,
+            'authorized_at' => null,
+            'metadata' => $metadata,
+        ]);
+
+        return $document->fresh();
     }
 
     /**

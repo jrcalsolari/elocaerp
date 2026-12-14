@@ -6,10 +6,13 @@ import { filterFiscalSetupGaps, formatFiscalSetupDocumentTypes } from '@/utils/f
 import { usePage } from '@inertiajs/react';
 
 /**
- * @param {{ documentType?: string | null, className?: string, title?: string }} props
+ * `readiness` (opcional): pendências da filial do documento (QA2-COM-056); sem ele, vale a filial principal.
+ *
+ * @param {{ documentType?: string | null, className?: string, title?: string, readiness?: object | null }} props
  */
-export default function FiscalEmissionSetupAlert({ documentType = null, className = '', title }) {
-    const readiness = usePage().props.fiscalEmissionReadiness;
+export default function FiscalEmissionSetupAlert({ documentType = null, className = '', title, readiness: documentReadiness }) {
+    const pageReadiness = usePage().props.fiscalEmissionReadiness;
+    const readiness = documentReadiness !== undefined ? documentReadiness : pageReadiness;
     const { openTab } = useWorkspaceTabs();
     const gaps = filterFiscalSetupGaps(readiness, documentType);
 

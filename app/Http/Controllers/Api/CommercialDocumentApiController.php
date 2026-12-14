@@ -8,6 +8,7 @@ use App\Http\Requests\Commercial\StoreCommercialDocumentRequest;
 use App\Http\Requests\Operation\StoreTicketRequest;
 use App\Http\Resources\Api\V1\CommercialDocumentResource;
 use App\Models\CommercialDocument;
+use App\Services\Cancellation\EntityCancellationService;
 use App\Services\Commercial\QuotationService;
 use App\Services\Commercial\RentalService;
 use App\Services\Operation\SaleNfeDanfeDeliveryService;
@@ -19,6 +20,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class CommercialDocumentApiController extends Controller
@@ -166,7 +169,12 @@ class CommercialDocumentApiController extends Controller
 
         $this->authorize('create', CommercialDocument::class);
 
-        return $sales->create($form->validated());
+        try {
+            return $sales->create($form->validated());
+        } catch (InvalidArgumentException $exception) {
+            // RN-AUD-06 (QA2-COM-051): a recusa da venda (bem comprometido, estoque) é 422 com a mensagem, como na tela.
+            throw ValidationException::withMessages(['items' => $exception->getMessage()]);
+        }
     }
 
     public function update(Request $request, CommercialDocument $commercialDocument): CommercialDocumentResource
@@ -185,10 +193,23 @@ class CommercialDocumentApiController extends Controller
         return new CommercialDocumentResource($commercialDocument->fresh(['items', 'parties.partner:id,name,document']));
     }
 
-    public function destroy(CommercialDocument $commercialDocument): JsonResponse
+    public function destroy(Request $request, CommercialDocument $commercialDocument): JsonResponse
     {
         $this->authorize('delete', $commercialDocument);
 
-        return $this->cancelModelJson($commercialDocument);
+        // RN-AUD-05/06 (QA2-COM-025/055): a API exige o mesmo motivo que a tela para cancelar documento com efeito.
+        $validated = $request->validate([
+            'reason' => [app(EntityCancellationService::class)->requiresReason($commercialDocument) ? 'required' : 'nullable', 'string', 'min:3', 'max:1000'],
+        ], [
+            'reason.required' => $commercialDocument->type === CommercialDocumentType::Rental
+                ? 'Informe o motivo do cancelamento da locação.'
+                : 'Informe o motivo do cancelamento.',
+            'reason.min' => 'Descreva o motivo do cancelamento com pelo menos 3 caracteres.',
+        ], [
+            // QA2-X-011: mensagens com o nome do campo em português, como na rota da tela.
+            'reason' => 'motivo do cancelamento',
+        ]);
+
+        return $this->cancelModelJson($commercialDocument, reason: $validated['reason'] ?? null);
     }
 }

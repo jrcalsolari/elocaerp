@@ -3,6 +3,7 @@
 namespace App\Services\Organization;
 
 use App\Enums\CommercialDocumentType;
+use App\Enums\FiscalDocumentType;
 use App\Models\CommercialDocument;
 use App\Models\DocumentSequence;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ class DocumentSequenceService
         CommercialDocumentType::ServiceOrder->value => 'OS-',
         CommercialDocumentType::Ticket->value => 'CH-',
         CommercialDocumentType::SaleReturn->value => 'DEV-',
+        FiscalDocumentType::RentalInvoice->value => 'FAT-',
     ];
 
     public function allocate(string $documentType, ?string $branchId = null): string

@@ -302,8 +302,8 @@ class StockLedger
         }
 
         return DB::transaction(function () use ($asset, $fromWarehouse, $fromBranch, $toWarehouse, $toBranch, $notes, $userId) {
-            $balanceAfterOrigin = $this->rentalFleetCount($asset->product_id, $fromWarehouse->id);
-            $balanceAfterDestination = $this->rentalFleetCount($asset->product_id, $toWarehouse->id) + 1;
+            $balanceAfterOrigin = $this->rentalOnHandCount($asset->product_id, $fromWarehouse->id, $asset->id);
+            $balanceAfterDestination = $this->rentalOnHandCount($asset->product_id, $toWarehouse->id, $asset->id) + 1;
 
             $out = $this->createMovement([
                 'track' => StockMovementTrack::Rental,
@@ -315,7 +315,7 @@ class StockLedger
                 'destination_branch_id' => $toBranch?->id ?? $toWarehouse->branch_id,
                 'type' => StockMovementType::TransferOut,
                 'quantity' => -1,
-                'balance_after' => max(0, $balanceAfterOrigin - 1),
+                'balance_after' => $balanceAfterOrigin,
                 'notes' => $notes,
                 'user_id' => $userId,
             ]);
@@ -362,7 +362,7 @@ class StockLedger
         }
 
         return DB::transaction(function () use ($asset, $type, $warehouse, $reference, $notes, $userId) {
-            $balanceAfter = max(0, $this->rentalFleetCount($asset->product_id, $warehouse->id) - 1);
+            $balanceAfter = $this->rentalOnHandCount($asset->product_id, $warehouse->id, $asset->id);
 
             return $this->createMovement([
                 'track' => StockMovementTrack::Rental,
@@ -400,27 +400,30 @@ class StockLedger
             'branch_id' => $asset->branch_id,
             'type' => StockMovementType::Entry,
             'quantity' => 1,
-            'balance_after' => $this->rentalFleetCount($asset->product_id, $warehouse->id) + 1,
+            'balance_after' => $this->rentalOnHandCount($asset->product_id, $warehouse->id, $asset->id) + 1,
             'notes' => $notes,
             'user_id' => $userId,
             'reference' => $reference,
         ]);
     }
 
-    public function rentalFleetCount(string $productId, ?string $warehouseId = null): int
+    /**
+     * Bens do produto fisicamente no depósito (saldo corrido da trilha de locação). Bem com cliente, em manutenção
+     * ou vendido não está na prateleira; o próprio bem movimentado fica fora da conta, para o saldo não depender
+     * de a situação dele ter mudado antes ou depois do movimento.
+     */
+    public function rentalOnHandCount(string $productId, string $warehouseId, ?string $exceptAssetId = null): int
     {
-        $query = Asset::query()
+        return Asset::query()
             ->where('product_id', $productId)
-            ->whereNotIn('status', [
-                AssetStatus::Sold->value,
-                AssetStatus::Maintenance->value,
-            ]);
-
-        if ($warehouseId) {
-            $query->where('warehouse_id', $warehouseId);
-        }
-
-        return $query->count();
+            ->where('warehouse_id', $warehouseId)
+            ->whereIn('status', [
+                AssetStatus::Available->value,
+                AssetStatus::Reserved->value,
+                AssetStatus::Allocated->value,
+            ])
+            ->when($exceptAssetId, fn ($query) => $query->whereKeyNot($exceptAssetId))
+            ->count();
     }
 
     public function rentalAvailableCount(string $productId, ?string $warehouseId = null): int

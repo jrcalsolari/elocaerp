@@ -6,13 +6,11 @@ import { LIST_PER_PAGE_OPTIONS, storePerPage } from '@/config/pagination';
 import { reloadListData } from '@/hooks/useWorkspaceModal';
 import { formatMoney } from '@/utils/money';
 import { router, usePage } from '@inertiajs/react';
+import { pluralizePt, singularizePt } from '@/utils/pluralizePt';
 
 function formatTotalsCountLabel(count, pluralLabel = 'registros') {
-    const label = count === 1
-        ? String(pluralLabel).replace(/s$/, '')
-        : pluralLabel;
-
-    return `${count} ${label}`;
+    // QA2-X-010: singular pelo helper de pluralização ("1 locação", não "1 locaçõe").
+    return pluralizePt(count, singularizePt(pluralLabel), String(pluralLabel));
 }
 
 function isReactElement(value) {

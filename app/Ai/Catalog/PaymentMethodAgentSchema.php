@@ -15,7 +15,7 @@ final class PaymentMethodAgentSchema
                 'tabela' => 'payment_methods',
                 'campos' => [
                     'name' => 'Nome único (obrigatório)',
-                    'type' => 'cash|pix|card|bank_slip|transfer',
+                    'type' => 'cash|pix|card|bank_slip|transfer|other',
                     'scope' => 'receivable|payable|both',
                     'financial_account_id' => 'UUID da conta financeira vinculada',
                     'financial_account_name' => 'Alternativa: nome da conta financeira existente',

@@ -32,7 +32,6 @@ class UpdatePdvSettingsRequest extends FormRequest
             'auto_post_opening_to_financial' => ['boolean'],
             'require_salesperson' => ['boolean'],
             'require_partner' => ['boolean'],
-            'emit_nfce_mode' => ['nullable', 'in:0,1'],
             'receipt_footer_text' => ['nullable', 'string', 'max:500'],
         ];
     }

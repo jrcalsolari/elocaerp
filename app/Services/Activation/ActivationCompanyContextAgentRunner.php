@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Activation;
 
 use App\Ai\Agents\ActivationCompanyContextAgent;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Models\ActivationProject;
 
 final class ActivationCompanyContextAgentRunner
@@ -25,12 +27,16 @@ final class ActivationCompanyContextAgentRunner
             ], JSON_UNESCAPED_UNICODE) ?: '{}';
 
             $agent = ActivationCompanyContextAgent::make();
-            $response = $agent->prompt(
+            $response = AiUsageContext::scope([
+                'source' => AiUsageSource::Activation,
+                'screen_key' => 'activation.company-context',
+                'activation_project_id' => (string) $project->id,
+            ], fn () => $agent->prompt(
                 $payload,
                 provider: config('ai_assistant.provider'),
                 model: config('ai_assistant.model'),
                 timeout: min((int) config('ai_assistant.timeout', 120), 60),
-            );
+            ));
 
             $text = trim((string) $response->text);
 

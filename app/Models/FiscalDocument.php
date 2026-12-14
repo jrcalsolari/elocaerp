@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FiscalDocumentType;
 use App\Enums\RecordOrigin;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Models\Concerns\ScopesByBranchAccess;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,6 +13,7 @@ use Illuminate\Support\Str;
 
 class FiscalDocument extends Model
 {
+    use HasStatusDefinition;
     use ScopesByBranchAccess;
     use SoftDeletes;
 

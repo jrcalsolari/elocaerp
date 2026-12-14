@@ -1,6 +1,6 @@
 import KanbanCardActions from '@/Components/Kanban/KanbanCardActions';
 import { partitionKanbanActions } from '@/Components/Kanban/kanbanActions';
-import { resolveStatusTone, statusToneBorder } from '@/utils/statusTones';
+import { isHexColor, resolveStatusTone, statusToneBorder } from '@/utils/statusTones';
 import { Link } from '@inertiajs/react';
 import { useRef } from 'react';
 
@@ -77,7 +77,8 @@ export default function KanbanCard({
 
                 onDragEnd?.(event, row);
             }}
-            className={`shrink-0 overflow-hidden rounded-xl border border-gray-200/90 bg-white text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:border-gray-300 hover:shadow-[0_10px_24px_-16px_rgba(15,23,42,0.45)] dark:border-gray-700/80 dark:bg-gray-900 dark:hover:border-gray-600 ${statusToneBorder[resolvedTone]} border-l-[3px] ${
+            style={isHexColor(tone) ? { borderLeftColor: tone } : undefined}
+            className={`shrink-0 overflow-hidden rounded-xl border border-gray-200/90 bg-white text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-shadow duration-150 hover:border-gray-300 hover:shadow-[0_10px_24px_-16px_rgba(15,23,42,0.45)] dark:border-gray-700/80 dark:bg-gray-900 dark:hover:border-gray-600 ${isHexColor(tone) ? '' : statusToneBorder[resolvedTone]} border-l-[3px] ${
                 focused || flashed ? 'ring-2 ring-indigo-400 ring-offset-1 dark:ring-offset-gray-950' : ''
             } ${flashed ? 'bg-indigo-50/80 dark:bg-indigo-950/40' : ''} ${selected ? 'outline outline-2 outline-indigo-500' : ''} ${
                 draggable ? 'cursor-grab active:cursor-grabbing' : ''

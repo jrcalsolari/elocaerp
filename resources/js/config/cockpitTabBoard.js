@@ -53,6 +53,9 @@ const sectionCopy = {
     atendimentos: {
         chamados: ['Chamados', 'Abertos, SLA e encerramento.', 'headset', 'sky'],
     },
+    ia: {
+        consumo: ['Consumo de IA', 'Tokens e valores do mês da empresa.', 'wand-magic-sparkles', 'violet'],
+    },
     campo: {
         agenda: ['Agenda', 'Hoje, atrasadas e amanhã.', 'calendar-day', 'sky'],
         execucao: ['Execução', 'Em andamento, impedidas e SLA.', 'location-crosshairs', 'amber'],
@@ -73,6 +76,7 @@ export const cockpitTabSubtitles = {
     fiscal: 'Emissão fiscal e ciclos de faturamento.',
     atendimentos: 'Chamados abertos e SLA violado.',
     campo: 'Visitas agendadas, execução e SLA de despacho.',
+    ia: 'Quanto a empresa usou de inteligência artificial: tokens, valores e onde foi usada.',
 };
 
 function toneOf(widget) {

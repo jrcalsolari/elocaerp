@@ -1,6 +1,7 @@
 import DefaultKanbanCardBody, { KanbanMetaChip } from '@/Components/Kanban/DefaultKanbanCardBody';
 import { documentPartyName } from '@/Components/Kanban/kanbanCardMeta';
 import { commitmentTypeLabels } from '@/config/constants';
+import CommitmentDerivedFlag from '@/Pages/Operation/Commitments/Partials/CommitmentDerivedFlag';
 import { formatDate } from '@/utils/datetime';
 import { formatProductLabel } from '@/utils/productLabel';
 
@@ -22,9 +23,10 @@ export default function CommitmentKanbanCard({ row }) {
             subtitle={formatProductLabel(row.product ?? row.asset?.product, documentPartyName(row) || '—')}
             when={periodLabel(row)}
         >
-            {typeLabel && (
+            {(typeLabel || row.released_by_origin || row.expired_without_shipment) && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                    <KanbanMetaChip>{typeLabel}</KanbanMetaChip>
+                    {typeLabel && <KanbanMetaChip>{typeLabel}</KanbanMetaChip>}
+                    <CommitmentDerivedFlag row={row} />
                 </div>
             )}
         </DefaultKanbanCardBody>

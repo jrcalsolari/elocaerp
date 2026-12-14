@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Operation;
 
-use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
 use App\Enums\EntityType;
 use App\Enums\FormRequiredScope;
@@ -292,6 +291,8 @@ class SaleReturnController extends Controller
             'exchangeSale' => $exchangeSale?->load([
                 'items.product:id,name,sku',
             ]),
+            // QA2-COM-062: a venda faturada com NF-e autorizada pede a NF-e de devolução (aviso no painel).
+            'saleNfe' => $return->parent ? app(SaleReturnService::class)->authorizedSaleNfe($return->parent) : null,
             ...$this->createFormProps(request()),
         ];
     }
@@ -321,8 +322,10 @@ class SaleReturnController extends Controller
 
         $query = CommercialDocument::query()
             ->where('type', CommercialDocumentType::Sale)
-            ->where('status', '!=', CommercialDocumentStatus::Cancelled->value)
             ->with(['parties.partner:id,name', 'branch:id,name', 'salesChannel:id,name']);
+
+        // QA2-COM-061: só vendas aprovadas/finalizadas com saída de estoque podem ser devolvidas.
+        app(SaleReturnService::class)->constrainReturnableSales($query);
 
         CommercialDocumentListSearch::apply($query, $request);
 

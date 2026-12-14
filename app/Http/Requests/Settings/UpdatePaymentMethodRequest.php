@@ -25,4 +25,20 @@ class UpdatePaymentMethodRequest extends FormRequest
 
         return $this->paymentMethodRules($paymentMethod?->id, false);
     }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return $this->paymentMethodMessages();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return $this->paymentMethodAttributes();
+    }
 }

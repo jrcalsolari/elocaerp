@@ -14,7 +14,7 @@ use Laravel\Ai\Contracts\Tool;
 class CommercialDocumentToolRegistry
 {
     /**
-     * Tools somente leitura do copiloto comercial (mutações comerciais ficam para uma entrega futura, com confirmação).
+     * Tools de consulta do copiloto comercial; as ações da tela vêm do motor genérico (HasScreenActionTools).
      *
      * @return list<Tool>
      */

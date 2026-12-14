@@ -357,7 +357,11 @@ class ScreenApprovalExecutor
     public function resultMessage(array $result, string $tool): string
     {
         if (isset($result['error']) && is_string($result['error'])) {
-            return $result['error'];
+            $reasons = collect($result['errors'] ?? [])->filter(fn ($reason) => is_string($reason) && $reason !== '')->unique()->values();
+
+            return $reasons->isEmpty()
+                ? $result['error']
+                : $result['error'].PHP_EOL.$reasons->map(fn (string $reason) => '- '.$reason)->implode(PHP_EOL);
         }
 
         $name = $result['name'] ?? $result['code'] ?? 'registro';
@@ -492,7 +496,7 @@ class ScreenApprovalExecutor
 
     public function isMutationTool(string $tool): bool
     {
-        if (preg_match('/^(Create|Update|Delete|Cancel|Settle|Reverse|Upsert|Sync|Set|Import|Duplicate)[A-Z]\w*Tool$/', $tool) === 1) {
+        if (preg_match('/^(Create|Update|Delete|Cancel|Settle|Reverse|Upsert|Sync|Set|Import|Duplicate|Execute)[A-Z]\w*Tool$/', $tool) === 1) {
             return true;
         }
 

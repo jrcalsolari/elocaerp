@@ -89,37 +89,39 @@ test('usuário autenticado pode cadastrar situação', function () {
 
     $this->post(route('settings.statuses.store'), [
         'entity_type' => EntityType::Partner->value,
+        'base_status' => 'active',
         'key' => 'em_analise',
         'label' => 'Em análise',
-        'color' => 'amber',
-        'is_default' => false,
+        'color' => '#d97706',
         'is_active' => true,
-        'affects_stock' => false,
-        'affects_financial' => false,
-        'blocks_editing' => false,
-        'sort_order' => 10,
-    ])->assertRedirect();
+        'behaviors' => ['blocks_editing' => false],
+    ])->assertRedirect()->assertSessionHasNoErrors();
 
     withTenant(function () {
         $status = StatusDefinition::query()->where('key', 'em_analise')->first();
         expect($status)->not->toBeNull();
         expect($status->label)->toBe('Em análise');
         expect($status->entity_type)->toBe(EntityType::Partner);
+        expect($status->base_status)->toBe('active');
+        expect($status->is_system)->toBeFalse();
     });
 });
 
-test('situação com ordem em branco é salva com ordem zero', function () {
+test('cadastro sem chave gera a chave a partir do nome e exige o estado base', function () {
     actingAsTenantUser();
 
     $this->post(route('settings.statuses.store'), [
         'entity_type' => EntityType::Partner->value,
-        'key' => 'sem_ordem',
-        'label' => 'Sem ordem',
-        'color' => 'gray',
-        'sort_order' => '',
+        'label' => 'Sem chave',
+    ])->assertSessionHasErrors('base_status');
+
+    $this->post(route('settings.statuses.store'), [
+        'entity_type' => EntityType::Partner->value,
+        'base_status' => 'inactive',
+        'label' => 'Bloqueado por crédito',
     ])->assertRedirect()->assertSessionHasNoErrors();
 
-    withTenant(fn () => expect(StatusDefinition::query()->where('key', 'sem_ordem')->value('sort_order'))->toBe(0));
+    withTenant(fn () => expect(StatusDefinition::query()->where('label', 'Bloqueado por crédito')->value('key'))->toBe('bloqueado_por_credito'));
 });
 
 test('usuário autenticado pode atualizar situação', function () {
@@ -128,9 +130,9 @@ test('usuário autenticado pode atualizar situação', function () {
     $status = withTenant(fn () => StatusDefinition::query()->create([
         'entity_type' => EntityType::Product,
         'key' => 'rascunho',
+        'base_status' => 'active',
         'label' => 'Rascunho',
         'color' => 'gray',
-        'is_default' => false,
         'is_active' => true,
         'sort_order' => 1,
     ]));
@@ -138,16 +140,13 @@ test('usuário autenticado pode atualizar situação', function () {
     $this->put(route('settings.statuses.update', $status), [
         'label' => 'Rascunho interno',
         'color' => 'blue',
-        'is_default' => false,
         'is_active' => true,
-        'affects_stock' => false,
-        'affects_financial' => false,
         'blocks_editing' => true,
-        'sort_order' => 2,
-    ])->assertRedirect();
+    ])->assertRedirect()->assertSessionHasNoErrors();
 
     withTenant(function () use ($status) {
         expect($status->fresh()->label)->toBe('Rascunho interno');
+        expect($status->fresh()->behaviors)->toBe(['blocks_editing' => true]);
         expect($status->fresh()->blocks_editing)->toBeTrue();
     });
 });

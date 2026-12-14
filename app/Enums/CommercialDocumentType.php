@@ -39,6 +39,24 @@ enum CommercialDocumentType: string
         };
     }
 
+    /**
+     * Gênero gramatical do rótulo, para concordar artigo e particípio ("Locação LOC-1 gerada", "Orçamento ORC-1 gerado").
+     */
+    public function hasFeminineLabel(): bool
+    {
+        return in_array($this, [
+            self::Negotiation,
+            self::Proposal,
+            self::Rental,
+            self::Sale,
+            self::ServiceOrder,
+            self::PurchaseQuote,
+            self::SaleReturn,
+            self::Reservation,
+            self::Inspection,
+        ], true);
+    }
+
     public function isOperationalLogistics(): bool
     {
         return in_array($this, [

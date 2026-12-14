@@ -31,6 +31,7 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="AI_USAGE_CONNECTION" value="central" force="true"/>
         <env name="FLAREIA_ENABLED" value="false" force="true"/>
         <env name="FLAREIA_SECURITY_ENABLED" value="false" force="true"/>
         <env name="OPENAI_API_KEY" value="sk-test-sem-credito" force="true"/>

@@ -44,6 +44,26 @@ class Warehouse extends Model
         return $this->belongsTo(Branch::class);
     }
 
+    /**
+     * Depósito padrão da filial: o primeiro depósito ativo da filial (por nome), sem contar mochilas de técnico.
+     * É o mesmo critério do formulário de documento comercial ao escolher a filial.
+     */
+    public static function defaultIdForBranch(?string $branchId): ?string
+    {
+        if (! filled($branchId)) {
+            return null;
+        }
+
+        $id = static::query()
+            ->where('branch_id', $branchId)
+            ->where('active', true)
+            ->where(fn ($query) => $query->whereNull('is_field_backpack')->orWhere('is_field_backpack', false))
+            ->orderBy('name')
+            ->value('id');
+
+        return $id !== null ? (string) $id : null;
+    }
+
     public function stockBalances(): HasMany
     {
         return $this->hasMany(StockBalance::class);

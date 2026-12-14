@@ -6,6 +6,8 @@ namespace App\Services\Automation;
 
 use App\Ai\Agents\WorkflowAutomationAgent;
 use App\Ai\Runtime\AgentKernel;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Models\Agent;
 use App\Models\CommercialDocument;
 use App\Models\FinancialTitle;
@@ -87,9 +89,14 @@ final class AutomationAgentExecutor
             );
 
             /** Na fila o recorte de filiais fica desligado por padrão: o agente enxerga só as filiais de quem executa. */
-            $response = LocationAccess::runScopedAs($user, fn () => app(AgentKernel::class)->prompt($inner, $task, AgentKernel::ROLE_AUTOMATION, [
+            $response = AiUsageContext::scope([
+                'source' => AiUsageSource::Automation,
+                'screen_key' => 'automation',
+                'automation_agent_id' => $agent->id,
+                'automation_run_id' => $agentRunId,
+            ], fn () => LocationAccess::runScopedAs($user, fn () => app(AgentKernel::class)->prompt($inner, $task, AgentKernel::ROLE_AUTOMATION, [
                 'user_id' => $user->id,
-            ]));
+            ])));
 
             $steps = $this->extractToolSteps($response);
 

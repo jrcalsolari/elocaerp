@@ -34,3 +34,30 @@ test('não trata como anúncio resposta com dados, pergunta ao usuário, ferrame
         ->and($guard->isUnfulfilled($withTool))->toBeFalse()
         ->and($guard->isUnfulfilled($pending))->toBeFalse();
 });
+
+test('turno que manda confirmar um cartão que não foi criado recebe a continuação do cartão', function (string $text) {
+    expect((new UnfulfilledAnnouncementGuard)->continuationFor(announcementResponse($text)))
+        ->toBe(UnfulfilledAnnouncementGuard::MISSING_CARD_PROMPT);
+})->with([
+    'Preparei a locação da Concreto Pro. Confirme no cartão para gravar.',
+    'Revise os dados no cartão de confirmação abaixo.',
+]);
+
+test('turno que pede confirmação da ação pelo chat recebe a continuação do cartão', function (string $text) {
+    expect((new UnfulfilledAnnouncementGuard)->continuationFor(announcementResponse($text)))
+        ->toBe(UnfulfilledAnnouncementGuard::CHAT_CONFIRMATION_PROMPT);
+})->with([
+    'A venda terá 2 parafusos a R$ 25,00. Deseja prosseguir?',
+    'Posso criar a locação com esses dados?',
+]);
+
+test('cartão de verdade, pergunta de dado ou oferta de consulta não recebem continuação', function () {
+    $guard = new UnfulfilledAnnouncementGuard;
+    $pending = announcementResponse('Confirme no cartão para gravar.')
+        ->withPendingApprovals(collect([new PendingApproval('call-3', 'ExecuteScreenActionTool', [])]));
+
+    expect($guard->continuationFor($pending))->toBeNull()
+        ->and($guard->continuationFor(announcementResponse('Para qual cliente devo criar a locação?')))->toBeNull()
+        ->and($guard->continuationFor(announcementResponse('As vendas somam R$ 593,00 no mês. Quer que eu mostre por categoria?')))->toBeNull()
+        ->and($guard->continuationFor(announcementResponse('Locação LOC-7 criada.')))->toBeNull();
+});

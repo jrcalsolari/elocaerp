@@ -4,7 +4,6 @@ namespace App\Services\Stock;
 
 use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
-use App\Enums\ControlMode;
 use App\Enums\StockMovementTrack;
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentItem;
@@ -12,6 +11,10 @@ use App\Models\Product;
 use App\Models\StockBalance;
 use App\Models\StockMovement;
 use App\Models\Warehouse;
+use App\Services\Commercial\AvailabilityInventory;
+use App\Services\Commercial\AvailabilityService;
+use App\Services\Commercial\RentalAvailabilityGuard;
+use App\Support\ProductStockRules;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -31,11 +34,7 @@ class SaleStockReservationService
             return false;
         }
 
-        if ($product->is_service || $product->control_mode !== ControlMode::QuantityTracked) {
-            return false;
-        }
-
-        return $product->tracks_stock !== false;
+        return ProductStockRules::hasSaleQuantityStock($product);
     }
 
     public function hasShortage(CommercialDocument $sale): bool
@@ -79,7 +78,7 @@ class SaleStockReservationService
             $balance = StockBalance::query()->whereKey($balance->id)->lockForUpdate()->firstOrFail();
         }
 
-        $available = max(0, (float) $balance->quantity - (float) $balance->reserved_quantity);
+        $available = $this->saleFreeQuantity($product, $warehouse, $balance);
         $reserved = min($requested, $available);
         $shortage = $requested - $reserved;
 
@@ -106,8 +105,92 @@ class SaleStockReservationService
         }
     }
 
+    /**
+     * QA2-COM-047: reserva as linhas que ainda não reservaram (venda convertida, reaberta ou aprovada de novo).
+     * Idempotente: linha com reserva ou falta registrada fica como está, e a quantidade que já saiu do estoque
+     * por esta venda (NF-e transmitida) não é reservada de novo.
+     */
+    public function ensureReserved(CommercialDocument $sale): void
+    {
+        if ($sale->warehouse_id === null || filled($sale->pdv_session_id)) {
+            return;
+        }
+
+        $warehouse = $this->resolveWarehouse($sale);
+        $sale->loadMissing(['items.product']);
+        $alreadyOut = [];
+
+        foreach ($sale->items as $item) {
+            $product = $item->product;
+
+            if ($product === null || ! $this->appliesToSaleLine($product, $sale, $item->asset_id)) {
+                continue;
+            }
+
+            if ((float) $item->reserved_quantity > 0 || (float) $item->shortage_quantity > 0) {
+                continue;
+            }
+
+            $alreadyOut[$product->id] ??= max(0.0, -$this->netSaleMovementQuantity($sale, $product->id));
+            $quantity = (float) $item->quantity;
+
+            if ($alreadyOut[$product->id] >= $quantity - 0.00001) {
+                $alreadyOut[$product->id] -= $quantity;
+
+                continue;
+            }
+
+            $this->reserveLine($sale, $item, $warehouse);
+        }
+    }
+
+    /**
+     * RN-PRD-05 (QA2-COM-043): a venda só consome o que está na prateleira e não está comprometido com locação.
+     * É a mesma conta do AvailabilityInventory, vista pelo lado da venda: o livre para locação no pior dia daqui
+     * para a frente (prateleira − reservado para venda + o que está com clientes − compromissos de locação),
+     * limitado ao que está fisicamente livre na prateleira. Bem seriado e produto sem locação usam só a prateleira.
+     */
+    public function saleFreeQuantity(Product $product, Warehouse $warehouse, ?StockBalance $balance = null): float
+    {
+        $balance ??= StockBalance::query()
+            ->where('product_id', $product->id)
+            ->where('warehouse_id', $warehouse->id)
+            ->first();
+
+        $shelfFree = max(0.0, (float) ($balance?->quantity ?? 0) - (float) ($balance?->reserved_quantity ?? 0));
+
+        if ($shelfFree <= 0) {
+            return 0.0;
+        }
+
+        $inventory = app(AvailabilityInventory::class);
+        $snapshot = $inventory->stockSnapshot($product, $warehouse->id);
+
+        if (($snapshot['kind'] ?? null) !== 'quantity') {
+            return $shelfFree;
+        }
+
+        $today = now()->toDateString();
+        $check = app(AvailabilityService::class)->check(
+            $product->id,
+            $today,
+            now()->addDays(RentalAvailabilityGuard::MAX_CHECK_DAYS - 1)->toDateString(),
+            $warehouse->id,
+            null,
+            RentalAvailabilityGuard::MAX_CHECK_DAYS,
+        );
+
+        $rentalFree = (float) ($check['available_qty'] ?? $shelfFree);
+
+        return max(0.0, min($shelfFree, $rentalFree));
+    }
+
     public function release(CommercialDocument $sale): void
     {
+        if ($sale->warehouse_id === null) {
+            return;
+        }
+
         $warehouse = $this->resolveWarehouse($sale);
 
         $sale->loadMissing(['items.product']);
@@ -119,11 +202,7 @@ class SaleStockReservationService
 
     public function coverShortages(Product $product, Warehouse $warehouse): void
     {
-        if ($product->is_service || $product->control_mode !== ControlMode::QuantityTracked) {
-            return;
-        }
-
-        if ($product->tracks_stock === false) {
+        if (! ProductStockRules::hasSaleQuantityStock($product)) {
             return;
         }
 
@@ -155,7 +234,7 @@ class SaleStockReservationService
                 return;
             }
 
-            $pool = max(0, (float) $balance->quantity - (float) $balance->reserved_quantity);
+            $pool = $this->saleFreeQuantity($product, $warehouse, $balance);
 
             foreach ($items as $item) {
                 if ($pool <= 0) {
@@ -192,8 +271,12 @@ class SaleStockReservationService
         }
     }
 
-    public function reverseFulfillment(CommercialDocument $sale): void
+    public function reverseFulfillment(CommercialDocument $sale, ?string $notes = null): void
     {
+        if ($sale->warehouse_id === null) {
+            return;
+        }
+
         $warehouse = $this->resolveWarehouse($sale);
 
         $sale->loadMissing(['items.product']);
@@ -224,7 +307,7 @@ class SaleStockReservationService
                 $warehouse,
                 $quantity,
                 $sale,
-                "Estorno por cancelamento da NF-e — venda {$number}",
+                $notes ?? "Estorno por cancelamento da NF-e — venda {$number}",
                 auth()->id(),
             );
         }
@@ -235,15 +318,16 @@ class SaleStockReservationService
         $warehouse = $this->resolveWarehouse($sale);
 
         $sale->loadMissing(['items.product']);
+        /*
+         * QA2-COM-048: o que já saiu é controlado por produto e consumido linha a linha. Antes, a existência de
+         * qualquer saída do produto pulava as linhas seguintes do mesmo produto (só a primeira era baixada).
+         */
+        $alreadyOut = [];
 
         foreach ($sale->items as $item) {
             $product = $item->product;
 
             if ($product === null || ! $this->appliesToSaleLine($product, $sale, $item->asset_id)) {
-                continue;
-            }
-
-            if ($this->saleExitAlreadyRecorded($sale, $product->id)) {
                 continue;
             }
 
@@ -253,6 +337,17 @@ class SaleStockReservationService
             if ($quantity <= 0) {
                 continue;
             }
+
+            $alreadyOut[$product->id] ??= max(0.0, -$this->netSaleMovementQuantity($sale, $product->id));
+
+            if ($alreadyOut[$product->id] >= $quantity - 0.00001) {
+                $alreadyOut[$product->id] -= $quantity;
+
+                continue;
+            }
+
+            $quantity -= $alreadyOut[$product->id];
+            $alreadyOut[$product->id] = 0.0;
 
             if ($reservedOnLine > 0) {
                 $balance = StockBalance::query()
@@ -352,11 +447,6 @@ class SaleStockReservationService
         }
 
         return Warehouse::query()->findOrFail($sale->warehouse_id);
-    }
-
-    private function saleExitAlreadyRecorded(CommercialDocument $sale, string $productId): bool
-    {
-        return $this->netSaleMovementQuantity($sale, $productId) < -0.00001;
     }
 
     private function netSaleMovementQuantity(CommercialDocument $sale, string $productId): float

@@ -5,6 +5,7 @@ namespace App\Services\Commercial;
 use App\Enums\EntityType;
 use App\Models\StatusDefinition;
 use App\Services\Status\StatusService;
+use App\Support\Status\StatusBehaviorResolver;
 use Illuminate\Database\Eloquent\Builder;
 
 class CommercialDocumentSummaryService
@@ -21,18 +22,14 @@ class CommercialDocumentSummaryService
     public function chipKeysFor(EntityType $entityType): array
     {
         $definitions = $this->statusService->getDefinitions($entityType);
+        $resolver = app(StatusBehaviorResolver::class);
+        $visible = fn (StatusDefinition $status) => $resolver->showInListing($entityType, $status->key);
 
-        $form = $definitions->filter(function (StatusDefinition $status) {
-            if ((int) $status->sort_order >= 10) {
-                return false;
-            }
-
-            return $status->show_in_listing ?? true;
-        });
+        $form = $definitions->filter(fn (StatusDefinition $status) => (int) $status->sort_order < 10 && $visible($status));
 
         $source = $form->isNotEmpty()
             ? $form
-            : $definitions->filter(fn (StatusDefinition $status) => $status->show_in_listing ?? true);
+            : $definitions->filter($visible);
 
         return $source->pluck('key')->values()->all();
     }

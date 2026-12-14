@@ -8,28 +8,21 @@ use App\Enums\EntityType;
 use App\Models\CommercialDocument;
 use App\Models\StatusDefinition;
 use App\Services\Notifications\DomainNotificationDispatcher;
+use App\Services\Operation\OperationalCommitmentService;
+use App\Support\Status\BaseState;
+use App\Support\Status\StatusModuleDefinition;
+use App\Support\Status\StatusModuleRegistry;
 use InvalidArgumentException;
 
 class RentalStateMachine
 {
-    /** @var array<string, list<string>> */
-    private const TRANSITIONS = [
-        'draft' => ['negotiation', 'pending', 'approved', 'cancelled'],
-        'negotiation' => ['pending', 'approved', 'cancelled'],
-        'pending' => ['approved', 'cancelled'],
-        'approved' => ['draft', 'pending_signature', 'partially_shipped', 'active', 'cancelled'],
-        'pending_signature' => ['signed', 'partially_shipped', 'active', 'cancelled'],
-        'signed' => ['reserved', 'partially_shipped', 'active', 'cancelled'],
-        'reserved' => ['in_preparation', 'partially_shipped', 'active', 'cancelled'],
-        'in_preparation' => ['partially_shipped', 'active', 'cancelled'],
-        'partially_shipped' => ['active', 'cancelled'],
-        'active' => ['partially_returned', 'renewing', 'completed', 'cancelled'],
-        'partially_returned' => ['completed', 'cancelled'],
-        'renewing' => ['active', 'cancelled'],
-        'completed' => [],
-        'cancelled' => [],
-        'reversed' => [],
-    ];
+    /**
+     * Transições do contrato: fonte única em RentalStatusModule (App\Support\Status\Modules).
+     */
+    private static function module(): StatusModuleDefinition
+    {
+        return app(StatusModuleRegistry::class)->for(EntityType::Rental);
+    }
 
     public function transition(CommercialDocument $document, string $to): CommercialDocument
     {
@@ -45,11 +38,12 @@ class RentalStateMachine
             return $document;
         }
 
-        if (! in_array($to, self::TRANSITIONS[$from] ?? [], true)) {
+        if (! self::module()->allowsBaseTransition($from, $to)) {
             throw new InvalidArgumentException("Transição inválida: {$from} → {$to}");
         }
 
         $document->update(['status' => $to]);
+        app(OperationalCommitmentService::class)->syncWithOrigin($document);
 
         app(DomainNotificationDispatcher::class)
             ->rentalStatusChanged($document->fresh(), $to);
@@ -71,16 +65,16 @@ class RentalStateMachine
             ? $document->status->value
             : (string) $document->status;
 
-        return collect(self::TRANSITIONS[$current] ?? [])
-            ->reject(fn (string $status) => in_array($status, [
-                'cancelled',
-                'partially_shipped',
-                'active',
-                'partially_returned',
-            ], true))
-            ->map(fn (string $status) => [
-                'value' => $status,
-                'label' => self::actionLabel($status),
+        $from = self::module()->baseState($current);
+
+        return collect(self::module()->baseStates())
+            ->filter(fn (BaseState $base) => $from !== null
+                && $base->key !== $current
+                && $from->allowsTransitionTo($base->key)
+                && ! $base->isSystemOnly())
+            ->map(fn (BaseState $base) => [
+                'value' => $base->key,
+                'label' => self::actionLabel($base->key),
             ])
             ->values()
             ->all();
@@ -187,10 +181,7 @@ class RentalStateMachine
      */
     public static function statusCatalog(): array
     {
-        $statuses = array_unique(array_merge(
-            array_keys(self::TRANSITIONS),
-            ...array_values(self::TRANSITIONS),
-        ));
+        $statuses = array_map(fn (BaseState $base) => $base->key, self::module()->baseStates());
 
         return collect($statuses)
             ->sort()

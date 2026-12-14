@@ -6,8 +6,10 @@ use App\Ai\Support\AiAssistantContext;
 use App\Ai\Tools\Concerns\AuthorizesErpTool;
 use App\Enums\EntityType;
 use App\Models\StatusDefinition;
+use App\Services\Status\StatusDefinitionService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Concerns\InteractsWithApprovals;
 use Laravel\Ai\Contracts\Approvable;
 use Laravel\Ai\Contracts\Tool;
@@ -27,7 +29,7 @@ class DeleteStatusDefinitionTool implements Approvable, Tool
 
     public function description(): Stringable|string
     {
-        return 'Exclui situação. Confirmação na UI.';
+        return 'Exclui situação criada pelo usuário (situações do sistema não podem ser excluídas). Se houver registros nela, informe migrate_to_id. Confirmação na UI.';
     }
 
     public function handle(Request $request): Stringable|string
@@ -63,7 +65,14 @@ class DeleteStatusDefinitionTool implements Approvable, Tool
 
         $label = $status->label;
         $key = $status->key;
-        $status->delete();
+        $migrateToId = (string) $request->string('migrate_to_id');
+        $migrateTo = $migrateToId !== '' && Str::isUuid($migrateToId) ? StatusDefinition::query()->find($migrateToId) : null;
+
+        try {
+            app(StatusDefinitionService::class)->delete($status, $migrateTo);
+        } catch (ValidationException $exception) {
+            return $this->json(['error' => collect($exception->errors())->flatten()->implode(' ')]);
+        }
 
         return $this->json([
             'success' => true,
@@ -80,6 +89,7 @@ class DeleteStatusDefinitionTool implements Approvable, Tool
             'status_definition_id' => $schema->string()->description('UUID da situação'),
             'entity_type' => $schema->string()->description('Módulo para localizar por key'),
             'key' => $schema->string()->description('Chave alternativa'),
+            'migrate_to_id' => $schema->string()->description('UUID da situação (mesmo módulo e mesmo estado base) que recebe os registros desta situação'),
         ];
     }
 }

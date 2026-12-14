@@ -118,6 +118,8 @@ export function useCancelListActions({
     extraActions,
     menuActions,
     cancelRowLabel = 'Cancelar',
+    bulkCancelPrompt = null,
+    cancelPrompt = null,
 }) {
     const confirm = useConfirm();
 
@@ -130,18 +132,21 @@ export function useCancelListActions({
                     ?? 'O registro será marcado como cancelado e permanecerá no histórico.',
                 confirmLabel: customOptions?.confirmLabel ?? 'Sim, cancelar',
                 cancelLabel: customOptions?.cancelLabel ?? 'Voltar',
+                // QA2-COM-055 (RN-AUD-05): documento com efeito pede o motivo também no cancelamento unitário.
+                prompt: customOptions?.prompt ?? cancelPrompt ?? null,
             });
 
             if (!accepted) {
                 return;
             }
 
-            router.post(cancelRoute(id), {}, {
+            // Com `prompt` (ex.: motivo obrigatório do cancelamento de locação), o confirm devolve o texto digitado.
+            router.post(cancelRoute(id), typeof accepted === 'string' ? { reason: accepted } : {}, {
                 preserveScroll: true,
                 onSuccess: onAfterCancel,
             });
         },
-        [confirm, cancelRoute, entityLabel, getCancelConfirmOptions, onAfterCancel],
+        [confirm, cancelRoute, cancelPrompt, entityLabel, getCancelConfirmOptions, onAfterCancel],
     );
 
     const confirmBulkCancel = useCallback(
@@ -155,13 +160,14 @@ export function useCancelListActions({
                 message: 'Os registros serão marcados como cancelados e permanecerão no histórico.',
                 confirmLabel: 'Sim, cancelar selecionados',
                 cancelLabel: 'Voltar',
+                prompt: bulkCancelPrompt ?? null,
             });
 
             if (!accepted) {
                 return;
             }
 
-            router.post(bulkCancelRoute, { ids }, {
+            router.post(bulkCancelRoute, typeof accepted === 'string' ? { ids, reason: accepted } : { ids }, {
                 preserveScroll: true,
                 onSuccess: () => {
                     clearSelection?.();
@@ -169,7 +175,7 @@ export function useCancelListActions({
                 },
             });
         },
-        [confirm, bulkCancelRoute, entityLabel, onAfterCancel],
+        [confirm, bulkCancelRoute, bulkCancelPrompt, entityLabel, onAfterCancel],
     );
 
     const confirmDelete = useCallback(

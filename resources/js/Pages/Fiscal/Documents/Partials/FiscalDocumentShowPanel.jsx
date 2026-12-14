@@ -95,7 +95,7 @@ function FiscalDocumentItemsTable({ items = [] }) {
     );
 }
 
-export default function FiscalDocumentShowPanel({ fiscalDocument, canPrintDanfe = false, onClose }) {
+export default function FiscalDocumentShowPanel({ fiscalDocument, canPrintDanfe = false, fiscalReadiness, onClose }) {
     const { open: openPrintPreview } = usePrintPreview();
     const { handleCorrection, handleRetryCorrection } = useFiscalDocumentActions({ preserveScroll: true });
     const [activeTab, setActiveTab] = useState('resumo');
@@ -137,7 +137,7 @@ export default function FiscalDocumentShowPanel({ fiscalDocument, canPrintDanfe 
     return (
         <div className="space-y-5">
             {canEmitFiscalDocument(fiscalDocument) && ['nfe', 'nfce', 'nfse'].includes(fiscalDocument.type) && (
-                <FiscalEmissionSetupAlert documentType={fiscalDocument.type} />
+                <FiscalEmissionSetupAlert documentType={fiscalDocument.type} readiness={fiscalReadiness} />
             )}
             <RecordShowHero
                 theme={themeFromStatus(fiscalDocument.status)}

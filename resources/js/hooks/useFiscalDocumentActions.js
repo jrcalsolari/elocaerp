@@ -57,7 +57,9 @@ export function useFiscalDocumentActions(options = {}) {
     };
 
     const handleEmit = useCallback(async (row) => {
-        const blockMessage = fiscalSetupBlockingMessage(fiscalReadiness, row?.type);
+        // QA2-COM-056: o resumo compartilhado é da filial principal; documento de outra filial é conferido no servidor.
+        const sameBranch = !row?.branch_id || !fiscalReadiness?.branch_id || row.branch_id === fiscalReadiness.branch_id;
+        const blockMessage = sameBranch ? fiscalSetupBlockingMessage(fiscalReadiness, row?.type) : null;
 
         if (blockMessage) {
             await confirm({

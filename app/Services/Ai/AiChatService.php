@@ -17,6 +17,8 @@ use App\Ai\Support\ConversationEntityStore;
 use App\Ai\Support\PartnerPayloadValidator;
 use App\Ai\Support\ScreenAgentRegistry;
 use App\Ai\Support\ScreenApprovalExecutor;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Events\Realtime\AiMessageSent;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
@@ -302,15 +304,18 @@ class AiChatService
 
         try {
             $meta = ['conversation_id' => $conversation->id, 'user_id' => $user->id];
-            $agent = $this->makeAgent($conversation, $user, $context);
-            $response = app(AgentKernel::class)->prompt($agent, $message, AgentKernel::ROLE_SCREEN, $meta, stream: AiTextStreamBroadcaster::forConversation($conversation));
-            $response = app(UnfulfilledAnnouncementGuard::class)->resolve(
-                $response,
-                fn (array $turnMessages) => $this->makeAgent($conversation, $user, $context, $turnMessages),
-                $message,
-                AgentKernel::ROLE_SCREEN,
-                $meta,
-            );
+            $response = AiUsageContext::scope($this->usageOrigin($conversation, $user, $context), function () use ($conversation, $user, $context, $message, $meta) {
+                $agent = $this->makeAgent($conversation, $user, $context);
+                $response = app(AgentKernel::class)->prompt($agent, $message, AgentKernel::ROLE_SCREEN, $meta, stream: AiTextStreamBroadcaster::forConversation($conversation));
+
+                return app(UnfulfilledAnnouncementGuard::class)->resolve(
+                    $response,
+                    fn (array $turnMessages) => $this->makeAgent($conversation, $user, $context, $turnMessages),
+                    $message,
+                    AgentKernel::ROLE_SCREEN,
+                    $meta,
+                );
+            });
         } catch (Throwable $exception) {
             report($exception);
 
@@ -386,12 +391,15 @@ class AiChatService
                 ],
             );
 
-            $response = app(AgentKernel::class)->prompt(
-                $agent,
-                "Execute agora a ferramenta \"{$capability->label()}\" para o contexto atual da tela.",
-                AgentKernel::ROLE_SCREEN,
-                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
-                stream: AiTextStreamBroadcaster::forConversation($conversation),
+            $response = AiUsageContext::scope(
+                [...$this->usageOrigin($conversation, $user, $context), 'capability' => $capability->key()],
+                fn () => app(AgentKernel::class)->prompt(
+                    $agent,
+                    "Execute agora a ferramenta \"{$capability->label()}\" para o contexto atual da tela.",
+                    AgentKernel::ROLE_SCREEN,
+                    ['conversation_id' => $conversation->id, 'user_id' => $user->id],
+                    stream: AiTextStreamBroadcaster::forConversation($conversation),
+                ),
             );
         } catch (Throwable $exception) {
             report($exception);
@@ -405,6 +413,22 @@ class AiChatService
         }
 
         return $this->persistAgentResponse($conversation, $response, $context, false, $capability, $input, $blockContext);
+    }
+
+    /**
+     * Origem do turno para o log de uso de IA: a tela onde o usuário está e qual copiloto respondeu.
+     *
+     * @return array<string, mixed>
+     */
+    private function usageOrigin(AiConversation $conversation, User $user, AiAssistantContext $context): array
+    {
+        return [
+            'source' => $context->route === 'cockpit.index' ? AiUsageSource::CockpitGia : AiUsageSource::ScreenCopilot,
+            'screen_key' => $context->screenAgentKey(),
+            'route_name' => $context->route,
+            'conversation_id' => $conversation->id,
+            'user_id' => $user->id,
+        ];
     }
 
     /**

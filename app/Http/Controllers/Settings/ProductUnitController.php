@@ -28,6 +28,7 @@ class ProductUnitController extends Controller
     private const FIELDS = [
         ['key' => 'code', 'label' => 'Código', 'required' => true],
         ['key' => 'name', 'label' => 'Nome', 'required' => true],
+        ['key' => 'fractional_quantity', 'label' => 'Aceita quantidade fracionada', 'type' => 'boolean'],
     ];
 
     public function index(Request $request, SimpleFieldQlService $tql): Response
@@ -45,7 +46,7 @@ class ProductUnitController extends Controller
                 'destroy' => 'settings.product-units.destroy',
                 'bulkDestroy' => 'settings.product-units.bulk-destroy',
             ],
-            ['code', 'name', 'active', 'created_at'],
+            ['code', 'name', 'fractional_quantity', 'active', 'created_at'],
             'product-units',
         );
     }

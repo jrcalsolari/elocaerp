@@ -7,24 +7,20 @@ use App\Enums\ControlMode;
 use App\Enums\EntityType;
 use App\Models\CommercialDocument;
 use App\Models\Warehouse;
+use App\Services\Cancellation\EntityCancellationService;
 use App\Services\Financial\FinancialDocumentPostingService;
 use App\Services\Status\StatusDefinitionService;
 use App\Services\Stock\SaleStockReservationService;
 use App\Services\Stock\StockLedger;
 use App\Support\ProductStockRules;
+use App\Support\Status\BaseState;
+use App\Support\Status\StatusModuleDefinition;
+use App\Support\Status\StatusModuleRegistry;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class PurchaseStatusService
 {
-    /** @var array<string, array<int, string>> */
-    private const TRANSITIONS = [
-        'draft' => ['pending', 'approved'],
-        'pending' => ['approved'],
-        'approved' => ['cancelled'],
-        'cancelled' => [],
-    ];
-
     public function __construct(
         private readonly StatusDefinitionService $statusDefinitions,
         private readonly FinancialDocumentPostingService $postingService,
@@ -32,7 +28,10 @@ class PurchaseStatusService
         private readonly SaleStockReservationService $saleStockReservation,
     ) {}
 
-    public function transition(CommercialDocument $document, string $toStatus): CommercialDocument
+    /**
+     * @param  string|null  $reason  motivo do cancelamento: obrigatório ao ir para `cancelled` (RN-AUD-05, QA2-COM-055)
+     */
+    public function transition(CommercialDocument $document, string $toStatus, ?string $reason = null): CommercialDocument
     {
         $this->assertPurchaseOrder($document);
 
@@ -44,16 +43,31 @@ class PurchaseStatusService
             return $document;
         }
 
-        if (! in_array($toStatus, self::TRANSITIONS[$fromStatus] ?? [], true)) {
-            throw new InvalidArgumentException("Transição não permitida: {$fromStatus} → {$toStatus}");
+        if (! $this->module()->allowsBaseTransition($fromStatus, $toStatus)) {
+            // QA2-COM-060: mensagem com os nomes das situações (o controller devolve 422 em `status`).
+            throw new InvalidArgumentException(sprintf(
+                'Transição não permitida: %s → %s.',
+                $this->statusDefinitions->find(EntityType::Purchase, $fromStatus)?->label ?? $fromStatus,
+                $this->statusDefinitions->find(EntityType::Purchase, $toStatus)?->label ?? $toStatus,
+            ));
         }
 
         if ($this->statusDefinitions->blocksEditing(EntityType::Purchase, $fromStatus)) {
             throw new InvalidArgumentException('Compra bloqueada para edição nesta situação.');
         }
 
-        return DB::transaction(function () use ($document, $toStatus, $fromStatus) {
+        $cancellation = app(EntityCancellationService::class);
+
+        if ($toStatus === 'cancelled') {
+            $cancellation->assertReasonGiven($document, $reason);
+        }
+
+        return DB::transaction(function () use ($document, $toStatus, $fromStatus, $reason, $cancellation) {
             $document->update(['status' => $toStatus]);
+
+            if ($toStatus === 'cancelled' && filled($reason)) {
+                $cancellation->recordReason($document, (string) $reason);
+            }
             $document = $document->fresh(['items.product', 'parties', 'branch', 'warehouse']);
 
             if ($this->statusDefinitions->affectsStock(EntityType::Purchase, $toStatus)
@@ -89,7 +103,7 @@ class PurchaseStatusService
         $options = collect($this->statusDefinitions->optionsFor(EntityType::Purchase))
             ->keyBy('value');
 
-        return collect(self::TRANSITIONS[$fromStatus] ?? [])
+        return collect($this->moduleTargets($fromStatus))
             ->map(fn (string $value) => [
                 'value' => $value,
                 'label' => $options->get($value)['label'] ?? $value,
@@ -180,5 +194,30 @@ class PurchaseStatusService
         if ($document->type !== CommercialDocumentType::PurchaseOrder) {
             throw new InvalidArgumentException('Documento não é pedido de compra.');
         }
+    }
+
+    /**
+     * Transições: fonte única no módulo de situação (App\Support\Status\Modules).
+     */
+    private function module(): StatusModuleDefinition
+    {
+        return app(StatusModuleRegistry::class)->for(EntityType::Purchase);
+    }
+
+    /**
+     * Estados base de destino que o usuário pode escolher a partir do estado atual.
+     *
+     * @return list<string>
+     */
+    private function moduleTargets(string $fromStatus): array
+    {
+        $from = $this->module()->baseState($fromStatus);
+
+        return collect($this->module()->baseStates())
+            ->filter(fn (BaseState $base) => $from !== null && $base->key !== $fromStatus
+                && $from->allowsTransitionTo($base->key) && ! $base->isSystemOnly())
+            ->map(fn (BaseState $base) => $base->key)
+            ->values()
+            ->all();
     }
 }

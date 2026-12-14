@@ -4,22 +4,44 @@ namespace App\Services\Operation;
 
 use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
+use App\Enums\FinancialTitleType;
+use App\Enums\FiscalDocumentType;
+use App\Enums\StockMovementTrack;
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentItem;
 use App\Models\FinancialTitle;
+use App\Models\FiscalDocument;
 use App\Models\Product;
+use App\Models\StockBalance;
+use App\Models\StockMovement;
 use App\Models\Warehouse;
+use App\Services\Cancellation\EntityCancellationService;
+use App\Services\Cnab\BankSlipReversalService;
+use App\Services\Commercial\CommercialDocumentStatusService;
 use App\Services\Financial\FinancialDocumentPostingService;
+use App\Services\Financial\FinancialTitleStatusService;
 use App\Services\Financial\SettlementService;
 use App\Services\Organization\DocumentSequenceService;
 use App\Services\Stock\StockLedger;
 use App\Support\ProductStockRules;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class SaleReturnService
 {
+    /**
+     * QA2-COM-061: só se devolve venda cuja mercadoria saiu (aprovada com saída de estoque ou finalizada).
+     *
+     * @var list<string>
+     */
+    public const RETURNABLE_SALE_STATUSES = [
+        CommercialDocumentStatus::Approved->value,
+        CommercialDocumentStatus::Active->value,
+        CommercialDocumentStatus::Completed->value,
+    ];
+
     public function __construct(
         private readonly DocumentSequenceService $documentSequenceService,
         private readonly FinancialDocumentPostingService $postingService,
@@ -45,8 +67,8 @@ class SaleReturnService
                     $builder->orWhere('id', $query);
                 }
             })
-            ->where('status', '!=', CommercialDocumentStatus::Cancelled->value)
-            ->with(['items.product:id,name,sku,sale_price,control_mode,tracks_stock', 'parties.partner:id,name'])
+            ->tap(fn (Builder $builder) => $this->constrainReturnableSales($builder))
+            ->with(['items.product:id,name,sku,sale_price,control_mode,tracks_stock,is_service,sale_enabled', 'parties.partner:id,name'])
             ->first();
     }
 
@@ -54,9 +76,35 @@ class SaleReturnService
     {
         return CommercialDocument::query()
             ->where('type', CommercialDocumentType::Sale)
-            ->where('status', '!=', CommercialDocumentStatus::Cancelled->value)
-            ->with(['items.product:id,name,sku,sale_price,control_mode,tracks_stock', 'parties.partner:id,name'])
+            ->tap(fn (Builder $builder) => $this->constrainReturnableSales($builder))
+            ->with(['items.product:id,name,sku,sale_price,control_mode,tracks_stock,is_service,sale_enabled', 'parties.partner:id,name'])
             ->find($id);
+    }
+
+    /**
+     * QA2-COM-061: a busca de venda da devolução só oferece venda aprovada/finalizada com saída de estoque (ou com
+     * produto sem controle de estoque). Rascunho e pendente nunca baixaram estoque e não podem ser devolvidos.
+     *
+     * @param  Builder<CommercialDocument>  $query
+     */
+    public function constrainReturnableSales(Builder $query): void
+    {
+        $query
+            ->whereIn('status', self::RETURNABLE_SALE_STATUSES)
+            ->where(function (Builder $shipped) {
+                $shipped->whereExists(function ($movements) {
+                    $movements->selectRaw('1')
+                        ->from('stock_movements')
+                        ->whereColumn('stock_movements.reference_id', 'commercial_documents.id')
+                        ->where('stock_movements.reference_type', (new CommercialDocument)->getMorphClass())
+                        ->where('stock_movements.quantity', '<', 0);
+                })->orWhereHas('items', function (Builder $items) {
+                    $items->whereNull('asset_id')
+                        ->whereHas('product', fn (Builder $product) => $product
+                            ->where('is_service', false)
+                            ->where('tracks_stock', false));
+                });
+            });
     }
 
     /**
@@ -78,7 +126,121 @@ class SaleReturnService
             'branch_id' => $sale->branch_id,
             'customer' => $customer ? ['id' => $customer->id, 'name' => $customer->name] : null,
             'items' => $this->returnableItems($sale)->all(),
+            // QA2-FIN-008: a devolução abate primeiro o saldo em aberto dos títulos a receber da venda.
+            'open_receivable' => $this->openReceivableBalance($sale),
+            // QA2-COM-062: a venda faturada com NF-e precisa da NF-e de devolução.
+            'authorized_nfe' => $this->authorizedSaleNfe($sale),
         ];
+    }
+
+    /**
+     * Quanto de cada item da venda saiu de fato (QA2-COM-061): para produto com estoque de venda, a saída líquida
+     * da trilha de venda referenciada à venda (distribuída pelas linhas do mesmo produto); para bem da frota, a
+     * saída do bem pela venda; para item sem controle de estoque, a quantidade vendida quando a venda está aprovada
+     * ou finalizada. Rascunho e pendente nunca saem.
+     *
+     * @return array<string, float>
+     */
+    public function shippedQuantitiesBySaleItem(CommercialDocument $sale): array
+    {
+        $sale->loadMissing(['items.product']);
+        $status = $sale->status instanceof CommercialDocumentStatus ? $sale->status->value : (string) $sale->status;
+        $statusAllows = in_array($status, self::RETURNABLE_SALE_STATUSES, true);
+
+        $netByProduct = StockMovement::query()
+            ->where('reference_type', $sale->getMorphClass())
+            ->where('reference_id', $sale->id)
+            ->where('track', StockMovementTrack::Sale)
+            ->selectRaw('product_id, SUM(quantity) as net')
+            ->groupBy('product_id')
+            ->pluck('net', 'product_id');
+
+        $pool = [];
+        $shipped = [];
+
+        foreach ($sale->items as $item) {
+            $quantity = (float) $item->quantity;
+
+            if (! $statusAllows) {
+                $shipped[$item->id] = 0.0;
+
+                continue;
+            }
+
+            if (filled($item->asset_id)) {
+                $assetNet = (float) StockMovement::query()
+                    ->where('asset_id', $item->asset_id)
+                    ->where('track', StockMovementTrack::Rental)
+                    ->where('reference_type', $sale->getMorphClass())
+                    ->where('reference_id', $sale->id)
+                    ->sum('quantity');
+
+                $shipped[$item->id] = $assetNet < -0.00001 ? $quantity : 0.0;
+
+                continue;
+            }
+
+            $product = $item->product;
+
+            if ($product !== null && ProductStockRules::hasSaleQuantityStock($product)) {
+                $pool[$product->id] ??= max(0.0, -(float) ($netByProduct[$product->id] ?? 0));
+                $take = min($quantity, $pool[$product->id]);
+                $pool[$product->id] -= $take;
+                $shipped[$item->id] = $take;
+
+                continue;
+            }
+
+            $shipped[$item->id] = $quantity;
+        }
+
+        return $shipped;
+    }
+
+    /**
+     * Saldo em aberto dos títulos a receber da venda (QA2-FIN-008).
+     */
+    public function openReceivableBalance(CommercialDocument $sale): float
+    {
+        return round((float) $this->openSaleReceivables($sale)->sum(fn (FinancialTitle $title) => $title->remainingAmount()), 2);
+    }
+
+    /**
+     * @return array{id: string, number: ?string, series: ?string, access_key: ?string}|null
+     */
+    public function authorizedSaleNfe(CommercialDocument $sale): ?array
+    {
+        $nfe = FiscalDocument::query()
+            ->where('commercial_document_id', $sale->id)
+            ->where('type', FiscalDocumentType::Nfe)
+            ->where('status', 'authorized')
+            ->latest()
+            ->first(['id', 'number', 'series', 'access_key']);
+
+        return $nfe === null ? null : [
+            'id' => (string) $nfe->id,
+            'number' => $nfe->number !== null ? (string) $nfe->number : null,
+            'series' => $nfe->series !== null ? (string) $nfe->series : null,
+            'access_key' => $nfe->access_key,
+        ];
+    }
+
+    /**
+     * Títulos a receber da venda com saldo em aberto, das parcelas mais distantes para as mais próximas.
+     *
+     * @return Collection<int, FinancialTitle>
+     */
+    protected function openSaleReceivables(CommercialDocument $sale): Collection
+    {
+        return FinancialTitle::query()
+            ->where('commercial_document_id', $sale->id)
+            ->where('type', FinancialTitleType::Receivable)
+            ->where('status', '!=', 'cancelled')
+            ->orderByDesc('due_date')
+            ->orderByDesc('installment')
+            ->get()
+            ->filter(fn (FinancialTitle $title) => $title->remainingAmount() > 0.00001)
+            ->values();
     }
 
     /**
@@ -86,11 +248,13 @@ class SaleReturnService
      */
     public function returnableItems(CommercialDocument $sale): Collection
     {
-        $sale->loadMissing(['items.product:id,name,sku,sale_price,control_mode,tracks_stock']);
+        $sale->loadMissing(['items.product']);
         $returnedByItem = $this->returnedQuantitiesBySaleItem($sale);
+        $shippedByItem = $this->shippedQuantitiesBySaleItem($sale);
 
-        return $sale->items->map(function (CommercialDocumentItem $item) use ($returnedByItem) {
+        return $sale->items->map(function (CommercialDocumentItem $item) use ($returnedByItem, $shippedByItem) {
             $soldQuantity = (float) $item->quantity;
+            $shippedQuantity = (float) ($shippedByItem[$item->id] ?? 0);
             $returnedQuantity = (float) ($returnedByItem[$item->id] ?? 0);
 
             return [
@@ -99,8 +263,9 @@ class SaleReturnService
                 'product_name' => $item->product?->name ?? $item->description,
                 'sku' => $item->product?->sku,
                 'sold_quantity' => $soldQuantity,
+                'shipped_quantity' => $shippedQuantity,
                 'returned_quantity' => $returnedQuantity,
-                'available_quantity' => max(0, $soldQuantity - $returnedQuantity),
+                'available_quantity' => max(0, $shippedQuantity - $returnedQuantity),
                 'unit_price' => (float) $item->unit_price,
                 'discount' => (float) $item->discount,
                 'line_total' => (float) $item->total,
@@ -119,6 +284,8 @@ class SaleReturnService
             if ($sourceSale->status === CommercialDocumentStatus::Cancelled) {
                 throw new InvalidArgumentException('Não é possível devolver uma venda cancelada.');
             }
+
+            $this->assertSaleShipped($sourceSale);
 
             $isExchange = (bool) ($data['is_exchange'] ?? false);
             $warehouseId = $data['warehouse_id'] ?? $sourceSale->warehouse_id;
@@ -192,7 +359,25 @@ class SaleReturnService
                 $exchangeSubtotal += $lineTotal;
             }
 
-            $refundAmount = round((float) ($data['refund_amount'] ?? ($returnSubtotal - $exchangeSubtotal)), 2);
+            /*
+             * QA2-FIN-008: o crédito do cliente (devolvido − troca) primeiro abate o saldo em aberto dos títulos a
+             * receber da venda; só o que excede o saldo em aberto (o que ele já pagou) vira valor a devolver.
+             */
+            $customerCredit = round(max(0.0, $returnSubtotal - $exchangeSubtotal), 2);
+            $openReceivable = $this->openReceivableBalance($sourceSale);
+            $abatementTotal = round(min($customerCredit, $openReceivable), 2);
+            $refundable = round($customerCredit - $abatementTotal, 2);
+            $refundAmount = round((float) ($data['refund_amount'] ?? $refundable), 2);
+
+            if ($refundAmount > $refundable + 0.009) {
+                throw new InvalidArgumentException($abatementTotal > 0
+                    ? sprintf(
+                        'O valor a devolver não pode passar de %s: %s da devolução abatem o saldo em aberto dos títulos a receber da venda.',
+                        $this->money($refundable),
+                        $this->money($abatementTotal),
+                    )
+                    : sprintf('O valor a devolver não pode passar de %s.', $this->money($refundable)));
+            }
 
             if ($refundAmount > 0 && ! filled($data['payment_method'] ?? null) && empty($data['installments'])) {
                 throw new InvalidArgumentException('Informe a forma de pagamento do estorno.');
@@ -223,6 +408,8 @@ class SaleReturnService
                     'source_sale_id' => $sourceSale->id,
                     'exchange_total' => $exchangeSubtotal,
                     'refund_amount' => $refundAmount,
+                    'customer_credit' => $customerCredit,
+                    'receivable_abatement_total' => $abatementTotal,
                     'returned_at' => now()->toIso8601String(),
                     'item_sources' => $itemSources,
                     'payment_terms' => $data['payment_terms'] ?? 'cash',
@@ -244,6 +431,10 @@ class SaleReturnService
             }
 
             $this->applyStockEntries($returnDocument, $returnDocumentItems, $warehouseId);
+
+            if ($abatementTotal > 0) {
+                $this->abateSaleReceivables($returnDocument, $sourceSale, $abatementTotal);
+            }
 
             $exchangeSale = null;
 
@@ -286,54 +477,293 @@ class SaleReturnService
         });
     }
 
+    /**
+     * QA2-COM-063: devolução em rascunho (sem efeito) pode ser excluída; a com efeito é cancelada com motivo
+     * ({@see reverseForCancellation()}), e o guarda de exclusão recusa o "Excluir" antes de chegar aqui.
+     */
     public function revertBeforeDelete(CommercialDocument $returnDocument): void
     {
         abort_unless($returnDocument->type === CommercialDocumentType::SaleReturn, 404);
+    }
 
-        $this->purgeDocumentFinancialTitles($returnDocument);
+    public function hasEffect(CommercialDocument $returnDocument): bool
+    {
+        $status = $returnDocument->status instanceof CommercialDocumentStatus
+            ? $returnDocument->status->value
+            : (string) $returnDocument->status;
 
+        return $status !== CommercialDocumentStatus::Draft->value;
+    }
+
+    /**
+     * Motivos que impedem cancelar a devolução (QA2-COM-063): o estoque devolvido já foi consumido ou a venda de
+     * troca tem NF-e autorizada.
+     *
+     * @return list<string>
+     */
+    public function cancellationViolations(CommercialDocument $returnDocument): array
+    {
+        $violations = [];
+
+        foreach ($this->netStockEntries($returnDocument) as $entry) {
+            $balance = (float) StockBalance::query()
+                ->where('product_id', $entry['product']->id)
+                ->where('warehouse_id', $entry['warehouse']->id)
+                ->value('quantity');
+
+            if ($balance + 0.00001 < $entry['quantity']) {
+                $violations[] = sprintf(
+                    'estoque devolvido já consumido (%s no depósito %s: saldo %s, a estornar %s)',
+                    $entry['product']->sku ?: $entry['product']->name,
+                    $entry['warehouse']->name,
+                    $this->quantity($balance),
+                    $this->quantity($entry['quantity']),
+                );
+            }
+        }
+
+        $exchangeSale = $this->exchangeSale($returnDocument);
+
+        if ($exchangeSale !== null
+            && FiscalDocument::query()
+                ->where('commercial_document_id', $exchangeSale->id)
+                ->whereIn('status', ['authorized', 'pending'])
+                ->exists()) {
+            $violations[] = "venda de troca {$exchangeSale->number} com NF-e autorizada ou aguardando a SEFAZ";
+        }
+
+        return $violations;
+    }
+
+    /**
+     * Cancelamento da devolução (RN-AUD-02, QA2-COM-063): estorna a entrada de estoque, desfaz o abatimento dos
+     * títulos a receber da venda (QA2-FIN-008), estorna as baixas dos títulos de reembolso (os títulos são
+     * cancelados pelo {@see EntityCancellationService}) e cancela a venda de troca, tudo com o motivo.
+     */
+    public function reverseForCancellation(CommercialDocument $returnDocument, ?string $reason): void
+    {
+        abort_unless($returnDocument->type === CommercialDocumentType::SaleReturn, 404);
+
+        $number = $returnDocument->number ?? $returnDocument->id;
+        $reasonText = filled($reason) ? trim((string) $reason) : 'Cancelamento da devolução';
+
+        foreach ($this->netStockEntries($returnDocument) as $entry) {
+            $this->stockLedger->recordSaleExit(
+                $entry['product'],
+                $entry['warehouse'],
+                $entry['quantity'],
+                $returnDocument,
+                "Estorno da devolução {$number} (cancelamento): {$reasonText}",
+                auth()->id(),
+            );
+        }
+
+        $this->restoreSaleReceivables($returnDocument);
+        $this->reverseRefundSettlements($returnDocument, "Cancelamento da devolução {$number}: {$reasonText}");
+
+        $exchangeSale = $this->exchangeSale($returnDocument);
+
+        if ($exchangeSale !== null) {
+            $this->reverseRefundSettlements($exchangeSale, "Cancelamento da troca {$number}: {$reasonText}");
+            app(EntityCancellationService::class)->cancel(
+                $exchangeSale,
+                reason: "Troca {$number} cancelada: {$reasonText}",
+            );
+        }
+    }
+
+    public function exchangeSale(CommercialDocument $returnDocument): ?CommercialDocument
+    {
         $exchangeSaleId = $returnDocument->metadata['exchange_sale_id'] ?? null;
 
         if (! filled($exchangeSaleId)) {
-            return;
+            return null;
         }
 
-        $exchangeSale = CommercialDocument::query()
+        return CommercialDocument::query()
             ->where('type', CommercialDocumentType::Sale)
+            ->where('status', '!=', CommercialDocumentStatus::Cancelled->value)
             ->find($exchangeSaleId);
-
-        if ($exchangeSale === null) {
-            return;
-        }
-
-        $this->purgeDocumentFinancialTitles($exchangeSale);
-        $exchangeSale->delete();
     }
 
-    protected function purgeDocumentFinancialTitles(CommercialDocument $document): void
+    /**
+     * QA2-COM-061: recusa a devolução de venda que nunca teve saída (rascunho, pendente ou aprovada sem baixa).
+     */
+    protected function assertSaleShipped(CommercialDocument $sale): void
+    {
+        $shipped = array_sum($this->shippedQuantitiesBySaleItem($sale));
+
+        if ($shipped > 0.00001) {
+            return;
+        }
+
+        $status = $sale->status instanceof CommercialDocumentStatus ? $sale->status->value : (string) $sale->status;
+        $label = app(CommercialDocumentStatusService::class)->labelFor($sale, $status);
+
+        throw new InvalidArgumentException(sprintf(
+            'A venda %s (%s) não teve saída de estoque: só é possível devolver o que saiu (venda aprovada com baixa do estoque ou finalizada).',
+            $sale->number ?? $sale->id,
+            $label,
+        ));
+    }
+
+    /**
+     * QA2-FIN-008: abate o crédito da devolução nos títulos a receber em aberto da venda, das parcelas mais
+     * distantes para as mais próximas. O título zerado sem baixa é cancelado; o com baixa parcial fica quitado.
+     */
+    protected function abateSaleReceivables(CommercialDocument $returnDocument, CommercialDocument $sale, float $total): void
+    {
+        $titleStatus = app(FinancialTitleStatusService::class);
+        $left = $total;
+        $abatements = [];
+
+        foreach ($this->openSaleReceivables($sale) as $title) {
+            if ($left <= 0.00001) {
+                break;
+            }
+
+            $cut = round(min($left, $title->remainingAmount()), 2);
+
+            if ($cut <= 0) {
+                continue;
+            }
+
+            $previousStatus = (string) $title->status;
+            $newAmount = round((float) $title->amount - $cut, 2);
+            $fullyAbated = $newAmount - (float) $title->paid_amount <= 0.00001;
+
+            $title->update([
+                'amount' => $newAmount,
+                'gross_amount' => max(0, round((float) ($title->gross_amount ?? $title->amount) - $cut, 2)),
+                'status' => $fullyAbated
+                    ? ((float) $title->paid_amount > 0 ? $titleStatus->settledStatusKey() : $titleStatus->cancelledStatusKey())
+                    : $previousStatus,
+            ]);
+
+            if ($fullyAbated && (float) $title->paid_amount <= 0) {
+                app(BankSlipReversalService::class)->handleTitleCancellation($title, 'sale_return_abatement');
+            }
+
+            activity()
+                ->performedOn($title)
+                ->withProperties([
+                    'action' => 'sale_return_abatement',
+                    'commercial_document_id' => $returnDocument->id,
+                    'amount' => $cut,
+                ])
+                ->log(sprintf('Abatido %s pela devolução %s', $this->money($cut), $returnDocument->number));
+
+            $abatements[] = [
+                'title_id' => (string) $title->id,
+                'description' => $title->description,
+                'due_date' => $title->due_date?->toDateString(),
+                'amount' => $cut,
+                'previous_status' => $previousStatus,
+            ];
+
+            $left = round($left - $cut, 2);
+        }
+
+        $returnDocument->update([
+            'metadata' => array_merge($returnDocument->metadata ?? [], [
+                'receivable_abatements' => $abatements,
+            ]),
+        ]);
+    }
+
+    /**
+     * Desfaz o abatimento da devolução nos títulos a receber da venda (cancelamento da devolução).
+     */
+    protected function restoreSaleReceivables(CommercialDocument $returnDocument): void
+    {
+        $titleStatus = app(FinancialTitleStatusService::class);
+
+        foreach (($returnDocument->metadata['receivable_abatements'] ?? []) as $abatement) {
+            $title = FinancialTitle::query()->find($abatement['title_id'] ?? null);
+            $cut = round((float) ($abatement['amount'] ?? 0), 2);
+
+            if ($title === null || $cut <= 0) {
+                continue;
+            }
+
+            $title->amount = round((float) $title->amount + $cut, 2);
+            $title->gross_amount = round((float) ($title->gross_amount ?? 0) + $cut, 2);
+            $title->status = $titleStatus->resolveAfterReversal($title);
+            $title->save();
+
+            activity()
+                ->performedOn($title)
+                ->withProperties([
+                    'action' => 'sale_return_abatement_reversed',
+                    'commercial_document_id' => $returnDocument->id,
+                    'amount' => $cut,
+                ])
+                ->log(sprintf('Abatimento de %s desfeito: devolução %s cancelada', $this->money($cut), $returnDocument->number));
+        }
+    }
+
+    protected function reverseRefundSettlements(CommercialDocument $document, string $reason): void
     {
         FinancialTitle::query()
             ->where('commercial_document_id', $document->id)
+            ->where('status', '!=', 'cancelled')
             ->with(['settlements.reversal'])
-            ->each(function (FinancialTitle $title) {
+            ->each(function (FinancialTitle $title) use ($reason) {
                 foreach ($title->settlements as $settlement) {
-                    if ($settlement->reversal()->exists()) {
+                    if ($settlement->reversal !== null) {
                         continue;
                     }
 
-                    $this->settlementService->reverse(
-                        $settlement,
-                        'Exclusão da devolução de venda',
-                        fromDocumentLifecycle: true,
-                    );
+                    $this->settlementService->reverse($settlement, $reason, fromDocumentLifecycle: true);
                 }
-
-                if ($title->status !== 'cancelled') {
-                    $title->update(['status' => 'cancelled']);
-                }
-
-                $title->delete();
             });
+    }
+
+    /**
+     * Entradas líquidas de estoque da devolução por produto e depósito (o que o cancelamento precisa estornar).
+     *
+     * @return list<array{product: Product, warehouse: Warehouse, quantity: float}>
+     */
+    protected function netStockEntries(CommercialDocument $returnDocument): array
+    {
+        $rows = StockMovement::query()
+            ->where('reference_type', $returnDocument->getMorphClass())
+            ->where('reference_id', $returnDocument->id)
+            ->where('track', StockMovementTrack::Sale)
+            ->selectRaw('product_id, warehouse_id, SUM(quantity) as net')
+            ->groupBy('product_id', 'warehouse_id')
+            ->get();
+
+        $entries = [];
+
+        foreach ($rows as $row) {
+            $net = round((float) $row->net, 4);
+
+            if ($net <= 0.00001) {
+                continue;
+            }
+
+            $product = Product::query()->find($row->product_id);
+            $warehouse = Warehouse::query()->find($row->warehouse_id);
+
+            if ($product === null || $warehouse === null) {
+                continue;
+            }
+
+            $entries[] = ['product' => $product, 'warehouse' => $warehouse, 'quantity' => $net];
+        }
+
+        return $entries;
+    }
+
+    private function money(float $value): string
+    {
+        return 'R$ '.number_format($value, 2, ',', '.');
+    }
+
+    private function quantity(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 4, ',', '.'), '0'), ',');
     }
 
     /**

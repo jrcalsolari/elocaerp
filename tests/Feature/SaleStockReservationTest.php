@@ -196,7 +196,7 @@ test('cancelamento devolve reserva ao saldo', function () {
     $sale = withTenant(fn () => CommercialDocument::query()->latest()->first());
 
     withTenant(function () use ($sale) {
-        app(EntityCancellationService::class)->cancel($sale->fresh('items'));
+        app(EntityCancellationService::class)->cancel($sale->fresh('items'), reason: 'Teste de cancelamento');
     });
 
     withTenant(function () use ($product, $warehouse) {

@@ -2,8 +2,12 @@
 
 namespace App\Services\Stock;
 
+use App\Enums\AssetStatus;
+use App\Models\Asset;
 use App\Models\Product;
 use App\Models\StockBalance;
+use App\Models\Warehouse;
+use App\Services\Commercial\RentalAvailabilityGuard;
 use App\Support\ProductStockRules;
 
 class StockPositionService
@@ -59,13 +63,15 @@ class StockPositionService
         }
 
         if (ProductStockRules::isHybrid($product)) {
-            return [
+            return array_filter([
                 'kind' => 'hybrid',
                 'sale' => $hasSale ? $this->salePosition($product, $warehouseId) : null,
                 'rental' => $hasRental ? $this->rentalPosition($product, $warehouseId) : null,
                 'available' => $this->resolveContextAvailable($hasSale, $hasRental, $product, $warehouseId, $context),
                 'below_min' => $this->isBelowMin($product, $hasSale, $hasRental, $warehouseId, $context),
-            ];
+                // QA2-COM-044: na venda, os bens disponíveis da frota no depósito, para escolher qual bem sai.
+                'fleet_assets' => $context === 'sale' && $hasRental ? $this->availableFleetAssets($product, $warehouseId) : null,
+            ], fn ($value) => $value !== null);
         }
 
         if ($hasRental && ! $hasSale) {
@@ -79,6 +85,14 @@ class StockPositionService
         }
 
         $sale = $this->salePosition($product, $warehouseId);
+
+        // QA2-COM-043 (RN-PRD-05): na venda, a coluna Estoque mostra o livre para venda (prateleira − compromissos de locação).
+        if ($context === 'sale') {
+            $warehouse = Warehouse::query()->find($warehouseId);
+            $sale['available'] = $warehouse !== null
+                ? app(SaleStockReservationService::class)->saleFreeQuantity($product, $warehouse)
+                : $sale['available'];
+        }
 
         return [
             'kind' => 'quantity',
@@ -102,6 +116,37 @@ class StockPositionService
             : 0.0;
 
         return ['available' => $available, 'kind' => 'quantity'];
+    }
+
+    /**
+     * @return list<array{id: string, label: string}>
+     */
+    protected function availableFleetAssets(Product $product, string $warehouseId): array
+    {
+        $guard = app(RentalAvailabilityGuard::class);
+
+        return Asset::query()
+            ->where('product_id', $product->id)
+            ->where('warehouse_id', $warehouseId)
+            ->where('status', AssetStatus::Available->value)
+            ->orderBy('asset_tag')
+            ->limit(100)
+            ->get(['id', 'asset_tag', 'serial_number', 'warehouse_id'])
+            ->map(function (Asset $asset) use ($guard, $product, $warehouseId) {
+                // QA2-X-024: o seletor marca o bem que a venda recusaria por compromisso de locação (RN-PRD-07).
+                $commitment = $guard->saleCommitmentViolation($product, $warehouseId, 1.0, (string) $asset->id);
+
+                return [
+                    'id' => (string) $asset->id,
+                    'label' => collect([$asset->asset_tag, $asset->serial_number ? "série {$asset->serial_number}" : null])
+                        ->filter()
+                        ->implode(' · ') ?: (string) $asset->id,
+                    'committed' => $commitment !== null,
+                    'commitment_message' => $commitment,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**

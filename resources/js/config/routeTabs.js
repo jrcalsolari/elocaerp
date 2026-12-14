@@ -132,6 +132,7 @@ export const routeTabMeta = {
     'settings.warehouses.index': { title: 'Depósitos', icon: 'warehouse', closable: true, tabKey: 'settings.warehouses.index' },
     'platform.tenants.index': { title: 'Empresas', icon: 'building', closable: true, tabKey: 'platform.tenants.index' },
     'platform.field-billing.index': { title: 'Faturamento Field', icon: 'file-invoice-dollar', closable: true, tabKey: 'platform.field-billing.index' },
+    'platform.ai-usage.index': { title: 'Uso de IA', icon: 'wand-magic-sparkles', closable: true, tabKey: 'platform.ai-usage.index' },
     'settings.users.index': { title: 'Usuários', icon: 'users', closable: true, tabKey: 'settings.users.index' },
     'settings.roles.index': { title: 'Perfis', icon: 'user-shield', closable: true, tabKey: 'settings.roles.index' },
     'notifications.index': { title: 'Notificações', icon: 'bell', closable: true, tabKey: 'notifications.index' },
@@ -409,6 +410,7 @@ export const sidebarMenu = [
         items: [
             { route: 'platform.tenants.index', label: 'Empresas', icon: 'building', masterOnly: true },
             { route: 'platform.field-billing.index', label: 'Faturamento Field', icon: 'file-invoice-dollar', masterOnly: true },
+            { route: 'platform.ai-usage.index', label: 'Uso de IA', icon: 'wand-magic-sparkles', masterOnly: true },
             { route: 'automation.agents.index', label: 'Central de agentes', icon: 'robot' },
             { route: 'construtor.index', label: 'Construtor de telas', icon: 'wand-magic-sparkles' },
             { route: 'platform.webhooks.index', label: 'Webhooks', icon: 'plug' },

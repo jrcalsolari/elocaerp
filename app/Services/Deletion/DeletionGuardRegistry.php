@@ -2,6 +2,7 @@
 
 namespace App\Services\Deletion;
 
+use App\Enums\CommercialDocumentType;
 use App\Enums\EntityType;
 use App\Exceptions\DeletionBlockedException;
 use App\Models\AddressType;
@@ -28,6 +29,7 @@ use App\Models\PartnerContact;
 use App\Models\PartnerOrigin;
 use App\Models\PaymentMethod;
 use App\Models\PdvCashSession;
+use App\Models\PriceTable;
 use App\Models\PriceTableItem;
 use App\Models\Product;
 use App\Models\ProductBomItem;
@@ -42,6 +44,8 @@ use App\Models\StockMovement;
 use App\Models\TaxGroup;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Operation\SaleReturnService;
+use App\Services\Status\StatusDefinitionService;
 use Illuminate\Database\Eloquent\Model;
 
 final class DeletionGuardRegistry
@@ -81,6 +85,13 @@ final class DeletionGuardRegistry
     private static function rulesFor(Model $model): array
     {
         return match ($model::class) {
+            CommercialDocument::class => [
+                // QA2-COM-063 (RN-AUD-02): devolução com efeito (entrada de estoque, abatimento, reembolso) se cancela.
+                fn (CommercialDocument $doc) => $doc->type === CommercialDocumentType::SaleReturn
+                    && app(SaleReturnService::class)->hasEffect($doc)
+                    ? 'entrada de estoque e efeitos financeiros da devolução (cancele a devolução informando o motivo: o cancelamento estorna o estoque e os títulos)'
+                    : null,
+            ],
             Partner::class => [
                 fn (Partner $p) => ReferenceGuard::blocking(FinancialTitle::class, 'partner_id', $p->id, 'títulos financeiros'),
                 fn (Partner $p) => ReferenceGuard::blocking(FiscalDocument::class, 'partner_id', $p->id, 'documentos fiscais'),
@@ -95,6 +106,15 @@ final class DeletionGuardRegistry
                 fn (Product $p) => ReferenceGuard::blocking(StockMovement::class, 'product_id', $p->id, 'movimentações de estoque'),
                 fn (Product $p) => ReferenceGuard::blocking(ProductBomItem::class, 'product_id', $p->id, 'composições de produto'),
                 fn (Product $p) => ReferenceGuard::blocking(ProductBomItem::class, 'component_product_id', $p->id, 'composições como componente'),
+            ],
+            PriceTable::class => [
+                function (PriceTable $table) {
+                    $count = CommercialDocument::query()->where('price_table_id', $table->id)->count();
+
+                    return $count > 0
+                        ? "{$count} documento(s) comercial(is) que usam esta tabela (inative a tabela em vez de excluir)"
+                        : null;
+                },
             ],
             Branch::class => [
                 fn (Branch $b) => ReferenceGuard::blocking(Warehouse::class, 'branch_id', $b->id, 'depósitos'),
@@ -136,14 +156,19 @@ final class DeletionGuardRegistry
                 fn (Ncm $n) => ReferenceGuard::blocking(Product::class, 'ncm_id', $n->id, 'produtos'),
             ],
             StatusDefinition::class => [
+                fn (StatusDefinition $status) => $status->is_system
+                    ? 'situação do sistema (renomeie ou desative em vez de excluir)'
+                    : null,
                 function (StatusDefinition $status) {
-                    $entityType = $status->entity_type instanceof EntityType
-                        ? $status->entity_type
-                        : EntityType::tryFrom((string) $status->entity_type);
+                    $inUse = app(StatusDefinitionService::class)->usageCount($status);
 
-                    return match ($entityType) {
-                        EntityType::Partner => ReferenceGuard::blocking(Partner::class, 'status', $status->key, 'parceiros'),
-                        EntityType::Product => ReferenceGuard::blocking(Product::class, 'status', $status->key, 'produtos'),
+                    if ($inUse > 0) {
+                        return "{$inUse} registro(s) nesta situação (escolha para onde movê-los ao excluir)";
+                    }
+
+                    return match ($status->entityTypeValue()) {
+                        EntityType::Partner->value => ReferenceGuard::blocking(Partner::class, 'status', $status->key, 'parceiros'),
+                        EntityType::Product->value => ReferenceGuard::blocking(Product::class, 'status', $status->key, 'produtos'),
                         default => null,
                     };
                 },

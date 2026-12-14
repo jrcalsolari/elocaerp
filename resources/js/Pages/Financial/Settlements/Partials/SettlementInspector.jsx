@@ -101,6 +101,8 @@ export default function SettlementInspector({ settlement }) {
                 setReason('');
                 setReasonError('');
             },
+            // QA2-FIN-006: a recusa do estorno (ou do motivo) aparece no painel, não some com o diálogo.
+            onError: (errors) => setReasonError(errors.reason ?? errors.reverse ?? 'Não foi possível estornar a baixa.'),
         });
     };
 

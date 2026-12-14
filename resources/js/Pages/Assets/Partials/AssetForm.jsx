@@ -5,7 +5,7 @@ import FormAlert from '@/Components/Form/FormAlert';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import ModuleTabsShell from '@/Components/ModuleTabsShell';
 import RelatedRecordsTabSection from '@/Components/RelatedRecords/RelatedRecordsTabSection';
 import CurrencyInput from '@/Components/Form/CurrencyInput';
@@ -353,9 +353,8 @@ export default function AssetForm({
 
             <ModuleTabsShell tabs={tabsForShell} activeTab={activeTab} onTabChange={handleTabChange}>
                 {activeTab === 'dados' && (
-                    showEssentialCreate ? (
-                        <>
-                            <FormSection title="Identificação" icon="barcode" description="Tipo, série e patrimônio para começar." collapsible={false}>
+                    <div className="space-y-4">
+                            <FormSection title="Identificação" icon="barcode" description="Tipo, série e patrimônio. Fabricante e modelo vêm logo abaixo." collapsible={false}>
                                 <FormGrid>
                                     <FormField label="Tipo de bem" htmlFor="asset_type_id" required={req('asset_type_id')} span={4} error={getFieldError(form.errors, 'asset_type_id')}>
                                         <Select
@@ -390,7 +389,15 @@ export default function AssetForm({
                                     </FormField>
                                 </FormGrid>
                             </FormSection>
-                            <FormAdvancedSection description="Fabricante, modelo, localização e demais abas.">
+                            <FormDetailSection
+                                title="Fabricante e modelo"
+                                icon="industry"
+                                persistKey="asset:maker"
+                                errors={form.errors}
+                                fields={['manufacturer', 'model', 'manufactured_year']}
+                                defaultOpen={req('manufacturer') || req('model') || req('manufactured_year')}
+                                summary={[form.data.manufacturer, form.data.model, form.data.manufactured_year ? String(form.data.manufactured_year) : null]}
+                            >
                                 <FormGrid>
                                     <FormField label="Fabricante" htmlFor="manufacturer" required={req('manufacturer')} span={4} error={getFieldError(form.errors, 'manufacturer')}>
                                         <TextInput id="manufacturer" className="block w-full" value={form.data.manufacturer} onChange={(e) => form.setData('manufacturer', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'manufacturer'))} />
@@ -402,82 +409,49 @@ export default function AssetForm({
                                         <TextInput id="manufactured_year" type="number" className="block w-full" value={form.data.manufactured_year} onChange={(e) => form.setData('manufactured_year', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'manufactured_year'))} />
                                     </FormField>
                                 </FormGrid>
-                            </FormAdvancedSection>
-                        </>
-                    ) : (
-                    <FormSection title="Identificação" icon="barcode" description="Tipo, número de série e dados do fabricante." collapsible={false}>
-                        <FormGrid>
-                            <FormField label="Tipo de bem" htmlFor="asset_type_id" required={req('asset_type_id')} span={4} error={getFieldError(form.errors, 'asset_type_id')}>
-                                <Select
-                                    id="asset_type_id"
-                                    value={form.data.asset_type_id ?? ''}
-                                    onChange={(e) => form.setData('asset_type_id', e.target.value || null)}
-                                    hasError={Boolean(getFieldError(form.errors, 'asset_type_id'))}
+                            </FormDetailSection>
+                            {fleetCanManage && !showEssentialCreate && (
+                                <FormDetailSection
+                                    title="Uso pela empresa"
+                                    icon="car"
+                                    persistKey="asset:company-use"
+                                    errors={form.errors}
+                                    fields={['is_company_owned', 'field_fleet_enabled']}
+                                    summary={[
+                                        form.data.is_company_owned ? 'Patrimônio da empresa' : null,
+                                        form.data.is_company_owned && form.data.field_fleet_enabled ? 'Frota Field' : null,
+                                    ]}
+                                    emptySummary="Disponível para locação"
                                 >
-                                    <option value="">Selecione</option>
-                                    {assetTypes.map((type) => (
-                                        <option key={type.id} value={type.id}>{type.name}</option>
-                                    ))}
-                                </Select>
-                            </FormField>
-                            <FormField label="Nº série" htmlFor="serial_number" required={req('serial_number')} span={4} error={getFieldError(form.errors, 'serial_number')}>
-                                <TextInput
-                                    id="serial_number"
-                                    className="block w-full"
-                                    value={form.data.serial_number}
-                                    onChange={(e) => form.setData('serial_number', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'serial_number'))}
-                                />
-                            </FormField>
-                            <FormField label="Patrimônio" htmlFor="asset_tag" required={req('asset_tag')} span={4} error={getFieldError(form.errors, 'asset_tag')}>
-                                <TextInput
-                                    id="asset_tag"
-                                    className="block w-full"
-                                    value={form.data.asset_tag}
-                                    onChange={(e) => form.setData('asset_tag', e.target.value)}
-                                    hasError={Boolean(getFieldError(form.errors, 'asset_tag'))}
-                                />
-                            </FormField>
-                            <FormField label="Fabricante" htmlFor="manufacturer" required={req('manufacturer')} span={4} error={getFieldError(form.errors, 'manufacturer')}>
-                                <TextInput id="manufacturer" className="block w-full" value={form.data.manufacturer} onChange={(e) => form.setData('manufacturer', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'manufacturer'))} />
-                            </FormField>
-                            <FormField label="Modelo" htmlFor="model" required={req('model')} span={4} error={getFieldError(form.errors, 'model')}>
-                                <TextInput id="model" className="block w-full" value={form.data.model} onChange={(e) => form.setData('model', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'model'))} />
-                            </FormField>
-                            <FormField label="Ano fabricação" htmlFor="manufactured_year" required={req('manufactured_year')} span={4} error={getFieldError(form.errors, 'manufactured_year')}>
-                                <TextInput id="manufactured_year" type="number" className="block w-full" value={form.data.manufactured_year} onChange={(e) => form.setData('manufactured_year', e.target.value)} hasError={Boolean(getFieldError(form.errors, 'manufactured_year'))} />
-                            </FormField>
-                            {fleetCanManage && (
-                                <>
-                                    <FormField label="Patrimônio da empresa" htmlFor="is_company_owned" span={6}>
-                                        <label className="flex items-center gap-2 text-sm">
-                                            <input
-                                                id="is_company_owned"
-                                                type="checkbox"
-                                                checked={Boolean(form.data.is_company_owned)}
-                                                onChange={(e) => form.setData('is_company_owned', e.target.checked)}
-                                            />
-                                            Excluir de locação ao cliente; elegível para O.S. / Field
-                                        </label>
-                                    </FormField>
-                                    {form.data.is_company_owned && (
-                                        <FormField label="Frota Field" htmlFor="field_fleet_enabled" span={6}>
+                                    <FormGrid>
+                                        <FormField label="Patrimônio da empresa" htmlFor="is_company_owned" span={6}>
                                             <label className="flex items-center gap-2 text-sm">
                                                 <input
-                                                    id="field_fleet_enabled"
+                                                    id="is_company_owned"
                                                     type="checkbox"
-                                                    checked={Boolean(form.data.field_fleet_enabled)}
-                                                    onChange={(e) => form.setData('field_fleet_enabled', e.target.checked)}
+                                                    checked={Boolean(form.data.is_company_owned)}
+                                                    onChange={(e) => form.setData('is_company_owned', e.target.checked)}
                                                 />
-                                                Participa de checkout de frota (técnico)
+                                                Excluir de locação ao cliente; elegível para O.S. / Field
                                             </label>
                                         </FormField>
-                                    )}
-                                </>
+                                        {form.data.is_company_owned && (
+                                            <FormField label="Frota Field" htmlFor="field_fleet_enabled" span={6}>
+                                                <label className="flex items-center gap-2 text-sm">
+                                                    <input
+                                                        id="field_fleet_enabled"
+                                                        type="checkbox"
+                                                        checked={Boolean(form.data.field_fleet_enabled)}
+                                                        onChange={(e) => form.setData('field_fleet_enabled', e.target.checked)}
+                                                    />
+                                                    Participa de checkout de frota (técnico)
+                                                </label>
+                                            </FormField>
+                                        )}
+                                    </FormGrid>
+                                </FormDetailSection>
                             )}
-                        </FormGrid>
-                    </FormSection>
-                    )
+                    </div>
                 )}
 
                 {activeTab === 'field_frota' && fleetCanManage && form.data.is_company_owned && (

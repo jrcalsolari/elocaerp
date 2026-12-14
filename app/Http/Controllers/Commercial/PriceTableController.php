@@ -55,7 +55,10 @@ class PriceTableController extends Controller
                 ['name', 'purpose', 'currency', 'active', 'is_default', 'valid_from', 'valid_until', 'created_at'],
                 'name',
                 'asc',
-            ),
+            )->through(fn (PriceTable $priceTable) => [
+                ...$priceTable->toArray(),
+                'validity_status' => $priceTable->validityStatus(),
+            ]),
             'filters' => ListQuery::filters($request, $tqlProps['filterValues']),
             'tqlSchema' => $tqlProps['tqlSchema'],
             'fieldLabels' => $tqlProps['fieldLabels'],

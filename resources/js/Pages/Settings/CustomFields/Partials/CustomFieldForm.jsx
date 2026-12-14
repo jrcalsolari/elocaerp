@@ -1,12 +1,11 @@
 import FormActions from '@/Components/Form/FormActions';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import Select from '@/Components/Form/Select';
 import TextInput from '@/Components/TextInput';
 import ToggleGroup, { ToggleOption } from '@/Components/Form/ToggleGroup';
 import { getFieldError } from '@/utils/formErrors';
-import { useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
 import { useForm } from '@inertiajs/react';
 import { useEffect, useMemo } from 'react';
 
@@ -45,7 +44,6 @@ export default function CustomFieldForm({
     onSuccess,
 }) {
     const isEdit = Boolean(record?.id);
-    const showEssentialCreate = useEssentialCreateMode(record?.id);
 
     const form = useForm({
         entity_type: entityTypes[0]?.value ?? 'partner',
@@ -147,6 +145,14 @@ export default function CustomFieldForm({
                         </Select>
                     </FormField>
                 )}
+                <FormField label="Rótulo" required span={6} error={getFieldError(form.errors, 'label')}>
+                    <TextInput
+                        className="block w-full"
+                        value={form.data.label}
+                        onChange={(e) => form.setData('label', e.target.value)}
+                        hasError={Boolean(getFieldError(form.errors, 'label'))}
+                    />
+                </FormField>
                 <FormField label="Tipo" required span={6} error={getFieldError(form.errors, 'type')}>
                     <Select
                         value={form.data.type}
@@ -170,33 +176,37 @@ export default function CustomFieldForm({
                         hasError={Boolean(getFieldError(form.errors, 'key'))}
                     />
                 </FormField>
-                <FormField label="Rótulo" required span={6} error={getFieldError(form.errors, 'label')}>
-                    <TextInput
-                        className="block w-full"
-                        value={form.data.label}
-                        onChange={(e) => form.setData('label', e.target.value)}
-                        hasError={Boolean(getFieldError(form.errors, 'label'))}
-                    />
-                </FormField>
-                <FormField label="Grupo" span={6} error={getFieldError(form.errors, 'group')}>
-                    <TextInput
-                        className="block w-full"
-                        value={form.data.group}
-                        onChange={(e) => form.setData('group', e.target.value)}
-                        hasError={Boolean(getFieldError(form.errors, 'group'))}
-                    />
-                </FormField>
-                <FormField label="Ordem" span={6} error={getFieldError(form.errors, 'sort_order')}>
-                    <TextInput
-                        type="number"
-                        min="0"
-                        className="block w-full"
-                        value={form.data.sort_order}
-                        onChange={(e) => form.setData('sort_order', Number(e.target.value))}
-                        hasError={Boolean(getFieldError(form.errors, 'sort_order'))}
-                    />
-                </FormField>
             </FormGrid>
+            <FormDetailSection
+                title="Organização"
+                icon="layer-group"
+                persistKey="custom-field:organization"
+                errors={form.errors}
+                fields={['group', 'sort_order']}
+                summary={[{ label: 'Grupo', value: form.data.group }, { label: 'Ordem', value: form.data.sort_order ? String(form.data.sort_order) : null }]}
+                emptySummary="Grupo e ordem de exibição"
+            >
+                <FormGrid>
+                    <FormField label="Grupo" span={6} error={getFieldError(form.errors, 'group')}>
+                        <TextInput
+                            className="block w-full"
+                            value={form.data.group}
+                            onChange={(e) => form.setData('group', e.target.value)}
+                            hasError={Boolean(getFieldError(form.errors, 'group'))}
+                        />
+                    </FormField>
+                    <FormField label="Ordem" span={6} error={getFieldError(form.errors, 'sort_order')}>
+                        <TextInput
+                            type="number"
+                            min="0"
+                            className="block w-full"
+                            value={form.data.sort_order}
+                            onChange={(e) => form.setData('sort_order', Number(e.target.value))}
+                            hasError={Boolean(getFieldError(form.errors, 'sort_order'))}
+                        />
+                    </FormField>
+                </FormGrid>
+            </FormDetailSection>
             <ToggleGroup title="Situação" description="Campos inativos deixam de aparecer nos formulários.">
                 <ToggleOption
                     label="Ativo"

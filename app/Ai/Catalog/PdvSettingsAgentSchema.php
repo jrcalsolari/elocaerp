@@ -28,8 +28,10 @@ final class PdvSettingsAgentSchema
                     'auto_post_opening_to_financial' => 'Lançar abertura no financeiro',
                     'require_salesperson' => 'Exigir vendedor',
                     'require_partner' => 'Exigir cliente',
-                    'emit_nfce_mode' => 'NFC-e: 0=desabilitado, 1=confirmar antes',
                     'receipt_footer_text' => 'Texto rodapé do cupom (max 500)',
+                ],
+                'observacoes' => [
+                    'nfce' => 'A emissão de NFC-e no PDV não é configuração do PDV: é por filial (Filiais → área fiscal → "Emitir NFC-e no PDV"). Todos os caixas da filial seguem a filial.',
                 ],
             ],
             'tools' => [

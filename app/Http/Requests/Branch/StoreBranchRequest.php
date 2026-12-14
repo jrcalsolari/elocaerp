@@ -34,6 +34,14 @@ class StoreBranchRequest extends FormRequest
             'is_main' => ['boolean'],
             'active' => ['boolean'],
             'address' => ['nullable', 'array'],
+            'address.zip_code' => ['nullable', 'string', 'max:9'],
+            'address.street' => ['nullable', 'string', 'max:255'],
+            'address.number' => ['nullable', 'string', 'max:20'],
+            'address.complement' => ['nullable', 'string', 'max:255'],
+            'address.neighborhood' => ['nullable', 'string', 'max:255'],
+            'address.city' => ['nullable', 'string', 'max:255'],
+            'address.state' => ['nullable', 'string', 'size:2'],
+            'address.ibge_code' => ['nullable', 'string', 'max:7'],
             'crt' => ['nullable', 'integer', 'in:1,2,3,4'],
             'tax_regime' => ['nullable', 'string', Rule::enum(TaxRegime::class)],
             'state_registration' => ['nullable', 'string', 'max:30'],
@@ -43,6 +51,7 @@ class StoreBranchRequest extends FormRequest
             'fiscal_environment' => ['nullable', 'string', 'in:production,homologation'],
             'csc' => ['nullable', 'string', 'max:100'],
             'csc_id' => ['nullable', 'string', 'max:10'],
+            'nfce_emission_enabled' => ['boolean'],
             'inf_resp_tec' => ['nullable', 'array'],
             'inf_resp_tec.CNPJ' => ['nullable', 'string', 'max:20'],
             'inf_resp_tec.xContato' => ['nullable', 'string', 'max:255'],
@@ -80,6 +89,25 @@ class StoreBranchRequest extends FormRequest
         return [
             'name.required' => 'O nome da filial é obrigatório.',
             'email.email' => 'Informe um e-mail válido.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'address.zip_code' => 'CEP',
+            'address.street' => 'logradouro',
+            'address.number' => 'número',
+            'address.complement' => 'complemento',
+            'address.neighborhood' => 'bairro',
+            'address.city' => 'cidade',
+            'address.state' => 'UF',
+            'address.ibge_code' => 'código IBGE do município',
+            'tax_regime' => 'regime tributário',
+            'crt' => 'CRT',
         ];
     }
 }

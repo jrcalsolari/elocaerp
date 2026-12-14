@@ -8,6 +8,7 @@ import {
     modalRecordReady,
     reloadModalProps,
     reloadListData,
+    useStickyModalProps,
     useWorkspaceModal,
 } from '@/hooks/useWorkspaceModal';
 import { resolveTourOverlayKind } from '@/tours/context';
@@ -16,6 +17,7 @@ export {
     modalRecordReady,
     reloadModalProps,
     reloadListData,
+    useStickyModalProps,
     useWorkspaceModal,
 } from '@/hooks/useWorkspaceModal';
 
@@ -43,7 +45,7 @@ function ModalShell({ size, title, onClose, children, zIndex, tourOverlay, mainC
 
 export function ListModalOverlay({
     modal,
-    modalProps,
+    modalProps: incomingModalProps,
     when = 'create',
     title,
     onClose,
@@ -56,8 +58,10 @@ export function ListModalOverlay({
 }) {
     const types = Array.isArray(when) ? when : [when];
     const resolvedSize = size === 'auto' && routeName ? resolveModalSize(routeName) : size;
+    const isThisModal = Boolean(modal && types.includes(modal.type));
+    const modalProps = useStickyModalProps(isThisModal ? modal : null, incomingModalProps, recordKey);
 
-    if (!modal || !types.includes(modal.type)) {
+    if (!isThisModal) {
         return null;
     }
 

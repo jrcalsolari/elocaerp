@@ -10,6 +10,7 @@ use App\Models\AssetType;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\Warehouse;
+use App\Services\Asset\AssetService;
 use App\Services\Asset\AssetStateMachine;
 use App\Services\CustomField\CustomFieldService;
 use App\Services\Form\FormRequiredFieldService;
@@ -208,6 +209,7 @@ trait BuildsProductAssetPanelProps
             'record' => $asset,
             'product' => $product->only(['id', 'name', 'sku', 'control_mode', 'rental_enabled', 'sale_enabled']),
             'transitions' => $stateMachine->availableTransitions($asset),
+            'saleReversal' => app(AssetService::class)->mistakenSaleReversal($asset),
             'hasLedgerHistory' => $ledger->hasLedgerHistory($asset),
             'canTransfer' => ($asset->status ?? 'available') === 'available',
             'customFieldDefinitions' => app(CustomFieldService::class)

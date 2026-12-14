@@ -137,7 +137,8 @@ class RentalCancellationAssessor
             ->where('commercial_document_id', $document->id)
             ->where('status', '!=', 'cancelled')
             ->where('paid_amount', '<=', 0)
-            ->whereDoesntHave('settlements')
+            // QA2-FIN-006: baixa estornada não prende o título (compensação, RN-FIN-04).
+            ->whereDoesntHave('settlements', fn ($settlements) => $settlements->whereDoesntHave('reversal'))
             ->count();
     }
 }

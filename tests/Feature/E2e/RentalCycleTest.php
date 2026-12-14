@@ -45,7 +45,7 @@ test('envio rejeita gravação sem locação', function () {
         ->assertRedirect(route('operation.shipments.index'))
         ->assertSessionHasErrors([
             'commercial_document_id' => 'Selecione a locação do envio.',
-            'items' => 'O campo items é obrigatório.',
+            'items' => 'O campo itens é obrigatório.',
         ]);
 });
 

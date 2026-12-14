@@ -24,6 +24,7 @@ export function saleFiscalMenuItems(row, buildMenuItems) {
     const fiscalRow = {
         ...row.primary_nfe,
         type: row.primary_nfe.type ?? 'nfe',
+        branch_id: row.primary_nfe.branch_id ?? row.branch_id ?? null,
         partner: row.primary_nfe.partner ?? customer ?? null,
     };
 

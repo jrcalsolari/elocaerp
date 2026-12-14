@@ -41,4 +41,34 @@ trait ValidatesFinancialAccountPayload
             'active' => ['boolean'],
         ];
     }
+
+    /**
+     * Nomes legíveis nas mensagens de validação (QA2-X-006: "código do banco", não "bank code").
+     *
+     * @return array<string, string>
+     */
+    protected function financialAccountAttributes(): array
+    {
+        return [
+            'name' => 'nome',
+            'type' => 'tipo',
+            'bank_code' => 'código do banco',
+            'agency' => 'agência',
+            'agency_digit' => 'dígito da agência',
+            'account_number' => 'número da conta',
+            'account_digit' => 'dígito da conta',
+            'wallet' => 'carteira',
+            'wallet_variation' => 'variação da carteira',
+            'convenio' => 'convênio',
+            'beneficiary_code' => 'código do beneficiário',
+            'client_code' => 'código do cliente',
+            'transmission_code' => 'código de transmissão',
+            'posto' => 'posto',
+            'ios' => 'IOS',
+            'cnab_layout' => 'layout CNAB',
+            'next_our_number' => 'próximo nosso número',
+            'next_remittance_number' => 'próximo número de remessa',
+            'default_instructions' => 'instruções padrão',
+        ];
+    }
 }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AssetCondition;
 use App\Models\Concerns\BroadcastsAvailabilityChanges;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Models\Concerns\ScopesByBranchAccess;
 use App\Models\Concerns\ScopesByWarehouseAccess;
 use App\Support\UniqueKeyNormalizer;
@@ -18,6 +19,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class Asset extends Model
 {
     use BroadcastsAvailabilityChanges;
+    use HasStatusDefinition;
     use LogsActivity;
     use ScopesByBranchAccess;
     use ScopesByWarehouseAccess;

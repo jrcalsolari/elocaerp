@@ -2,6 +2,7 @@
 
 namespace Database\Seeders\Demo;
 
+use App\Enums\PaymentMethodType;
 use App\Enums\PriceTablePurpose;
 use App\Models\Branch;
 use App\Models\ChartOfAccount;
@@ -161,7 +162,7 @@ class DemoOrganizationVolumeSeeder extends Seeder
 
         $paymentMethods = [
             ['name' => 'PIX', 'type' => 'pix'],
-            ['name' => 'Boleto bancário', 'type' => 'boleto'],
+            ['name' => 'Boleto bancário', 'type' => PaymentMethodType::BankSlip->value],
             ['name' => 'Cartão de crédito', 'type' => 'card'],
             ['name' => 'Cartão de débito', 'type' => 'card'],
             [

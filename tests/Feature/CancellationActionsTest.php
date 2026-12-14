@@ -47,7 +47,7 @@ test('usuário autenticado não pode cancelar documento comercial concluído', f
         'total' => 100,
     ]));
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect()
         ->assertSessionHasErrors('cancel');
 
@@ -73,7 +73,7 @@ test('usuário autenticado não pode cancelar documento com fiscal autorizado', 
         'total' => 500,
     ]));
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect()
         ->assertSessionHasErrors('cancel');
 });
@@ -101,7 +101,7 @@ test('usuário autenticado não pode cancelar locação com produtos enviados pe
         ]);
     });
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Cliente desistiu da obra'])
         ->assertRedirect()
         ->assertSessionHasErrors('cancel');
 
@@ -123,7 +123,7 @@ test('usuário autenticado pode cancelar locação com envio apenas agendado', f
         'status' => 'scheduled',
     ]));
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Cliente desistiu da obra'])
         ->assertRedirect()
         ->assertSessionHas('success');
 
@@ -150,7 +150,7 @@ test('usuário autenticado pode cancelar locação mesmo com título financeiro 
         'description' => 'Locação paga',
     ]));
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Cliente desistiu da obra'])
         ->assertRedirect()
         ->assertSessionHas('success');
 
@@ -192,7 +192,7 @@ test('usuário autenticado pode cancelar locação após devolução total dos p
         ]);
     });
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Cliente desistiu da obra'])
         ->assertRedirect()
         ->assertSessionHas('success');
 });
@@ -211,7 +211,7 @@ test('usuário autenticado não pode cancelar documento com envio em andamento',
         'status' => 'scheduled',
     ]));
 
-    $this->post(route('commercial.documents.cancel', $document))
+    $this->post(route('commercial.documents.cancel', $document), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect()
         ->assertSessionHasErrors('cancel');
 });
@@ -407,7 +407,7 @@ test('cancelamento em massa inclui locação com ciclo faturado quando demais re
         return [$rental->id, $free->id];
     });
 
-    $this->post(route('commercial.documents.bulk-cancel'), ['ids' => [$rentalId, $freeId]])
+    $this->post(route('commercial.documents.bulk-cancel'), ['ids' => [$rentalId, $freeId], 'reason' => 'Cliente desistiu da obra'])
         ->assertRedirect()
         ->assertSessionHas('success');
 

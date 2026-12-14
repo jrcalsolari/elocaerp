@@ -4,7 +4,8 @@ import CurrencyInput from '@/Components/Form/CurrencyInput';
 import EntityRelationField from '@/Components/Form/EntityRelationField';
 import FormActions from '@/Components/Form/FormActions';
 import FormAlert from '@/Components/Form/FormAlert';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
+import { optionLabel } from '@/utils/formSummary';
 import FormField from '@/Components/Form/FormField';
 import FormGrid, { fieldSpanClass } from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
@@ -85,64 +86,52 @@ export default function ServiceForm({
         }
     }, [tabsForShell, activeTab]);
 
-    const dadosPanel = (compact) => (
+    const dadosPanel = (
         <FormSection
-            title={compact ? 'Serviço' : 'Identificação'}
+            title="Serviço"
             icon="box"
-            description={compact
-                ? 'Nome e unidade; categoria e demais abas no modo avançado.'
-                : 'Nome, código e unidade do serviço.'}
+            description="Nome, categoria, código e unidade. Custos, fiscal e detalhes vêm depois."
             collapsible={false}
         >
             <FormGrid>
-                <FormField label="Nome" htmlFor="name" required span={compact ? 8 : 7} error={getFieldError(errors, 'name')}>
+                <FormField label="Nome" htmlFor="name" required span={7} error={getFieldError(errors, 'name')}>
                     <TextInput id="name" className="block w-full" value={data.name} onChange={(e) => setData('name', e.target.value)} hasError={Boolean(getFieldError(errors, 'name'))} />
                 </FormField>
-                {compact ? (
-                    <FormField label="Unidade" htmlFor="unit" span={4} error={getFieldError(errors, 'unit')}>
-                        <EntityRelationField
-                            relationKey="productUnit"
-                            id="unit"
-                            value={data.unit ?? ''}
-                            onChange={(val) => setData('unit', val)}
-                            options={productUnits}
-                            hasError={Boolean(getFieldError(errors, 'unit'))}
-                        />
+                <FormField label="Grupo / Categoria" htmlFor="category_id" span={5} error={getFieldError(errors, 'category_id')}>
+                    <EntityRelationField
+                        relationKey="productCategory"
+                        id="category_id"
+                        value={data.category_id ?? ''}
+                        onChange={(val) => setData('category_id', val || null)}
+                        options={categories}
+                        hasError={Boolean(getFieldError(errors, 'category_id'))}
+                        allowEmpty
+                    />
+                </FormField>
+                <FormField label="Código" htmlFor="sku" span={4} error={getFieldError(errors, 'sku')}>
+                    <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
+                </FormField>
+                <FormField label="Unidade" htmlFor="unit" span={4} error={getFieldError(errors, 'unit')}>
+                    <EntityRelationField
+                        relationKey="productUnit"
+                        id="unit"
+                        value={data.unit ?? ''}
+                        onChange={(val) => setData('unit', val)}
+                        options={productUnits}
+                        hasError={Boolean(getFieldError(errors, 'unit'))}
+                    />
+                </FormField>
+                {showEssentialCreate && (
+                    <FormField label="Preço de venda" htmlFor="sale_price" span={4} error={getFieldError(errors, 'sale_price')}>
+                        <CurrencyInput id="sale_price" value={data.sale_price ?? ''} onChange={(e) => setData('sale_price', e.target.value)} hasError={Boolean(getFieldError(errors, 'sale_price'))} />
                     </FormField>
-                ) : (
-                    <>
-                        <FormField label="Grupo / Categoria" htmlFor="category_id" span={5} error={getFieldError(errors, 'category_id')}>
-                            <EntityRelationField
-                                relationKey="productCategory"
-                                id="category_id"
-                                value={data.category_id ?? ''}
-                                onChange={(val) => setData('category_id', val || null)}
-                                options={categories}
-                                hasError={Boolean(getFieldError(errors, 'category_id'))}
-                                allowEmpty
-                            />
-                        </FormField>
-                        <FormField label="Código" htmlFor="sku" span={4} error={getFieldError(errors, 'sku')}>
-                            <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
-                        </FormField>
-                        <FormField label="Unidade" htmlFor="unit" span={4} error={getFieldError(errors, 'unit')}>
-                            <EntityRelationField
-                                relationKey="productUnit"
-                                id="unit"
-                                value={data.unit ?? ''}
-                                onChange={(val) => setData('unit', val)}
-                                options={productUnits}
-                                hasError={Boolean(getFieldError(errors, 'unit'))}
-                            />
-                        </FormField>
-                    </>
                 )}
             </FormGrid>
         </FormSection>
     );
 
-    const detalhesPanel = (
-        <FormSection title="Detalhes" icon="circle-info" tone="sky" description="Situação e descrição do serviço." collapsible={false}>
+    const detalhesPanel = (asDetail = false) => (
+        <ServicePanel asDetail={asDetail} persistKey="service:details" errors={errors} fields={['status', 'commission_percent', 'description']} summary={[data.status === 'inactive' ? 'Inativo' : null, { label: 'Comissão', value: data.commission_percent ? `${data.commission_percent}%` : null }, data.description ? 'Com descrição' : null]} title="Detalhes" icon="circle-info" tone="sky" description="Situação e descrição do serviço.">
             <FormGrid>
                 <FormField label="Situação" htmlFor="status" span={3}>
                     <Select id="status" value={data.status} onChange={(e) => setData('status', e.target.value)}>
@@ -167,11 +156,11 @@ export default function ServiceForm({
                     <textarea id="description" rows={4} value={data.description} onChange={(e) => setData('description', e.target.value)} className={`${textareaClasses} ${getFieldError(errors, 'description') ? 'border-red-500' : ''}`} />
                 </FormField>
             </FormGrid>
-        </FormSection>
+        </ServicePanel>
     );
 
-    const valoresPanel = (
-        <FormSection title="Custos e venda" icon="tags" tone="amber" description="Formação de preço e margem." collapsible={false}>
+    const valoresPanel = (asDetail = false) => (
+        <ServicePanel asDetail={asDetail} persistKey="service:prices" errors={errors} fields={['cost_price', 'accessory_cost', 'other_costs', 'sale_price']} summary={[{ label: 'Custo', value: Number(finalCost) > 0 ? formatMoney(finalCost) : null }]} title="Custos" icon="tags" tone="amber" description="Formação de preço e margem.">
             <FormGrid>
                 <FormField label="Custo" htmlFor="cost_price" span={3} error={getFieldError(errors, 'cost_price')}>
                     <CurrencyInput id="cost_price" value={data.cost_price ?? ''} onChange={(e) => setData('cost_price', e.target.value)} hasError={Boolean(getFieldError(errors, 'cost_price'))} />
@@ -190,22 +179,24 @@ export default function ServiceForm({
                 </div>
             </FormGrid>
             <FormGrid className="mt-4">
-                <FormField label="Preço de venda" htmlFor="sale_price" span={3} error={getFieldError(errors, 'sale_price')}>
-                    <CurrencyInput id="sale_price" value={data.sale_price ?? ''} onChange={(e) => setData('sale_price', e.target.value)} hasError={Boolean(getFieldError(errors, 'sale_price'))} />
-                </FormField>
+                {!asDetail && (
+                    <FormField label="Preço de venda" htmlFor="sale_price" span={3} error={getFieldError(errors, 'sale_price')}>
+                        <CurrencyInput id="sale_price" value={data.sale_price ?? ''} onChange={(e) => setData('sale_price', e.target.value)} hasError={Boolean(getFieldError(errors, 'sale_price'))} />
+                    </FormField>
+                )}
                 {suggestedMargin && (
-                    <div className={`${fieldSpanClass(9)} flex items-end pb-1`}>
+                    <div className={`${fieldSpanClass(asDetail ? 12 : 9)} flex items-end pb-1`}>
                         <p className={`text-sm ${Number(suggestedMargin) >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                             Margem sobre custo final: <strong>{suggestedMargin}%</strong>
                         </p>
                     </div>
                 )}
             </FormGrid>
-        </FormSection>
+        </ServicePanel>
     );
 
-    const fiscalPanel = (
-        <FormSection title="Fiscal" icon="percent" tone="rose" description="Dados para emissão de NFS-e." collapsible={false}>
+    const fiscalPanel = (asDetail = false) => (
+        <ServicePanel asDetail={asDetail} persistKey="service:fiscal" errors={errors} fields={['service_activity_id', 'civil_construction', 'iss_rate']} summary={[{ label: 'Atividade', value: optionLabel(serviceActivities, data.service_activity_id) }, data.civil_construction ? 'Construção civil' : null, { label: 'ISS', value: data.iss_rate ? `${data.iss_rate}%` : null }]} title="Fiscal (NFS-e)" icon="percent" tone="rose" description="Dados para emissão de NFS-e.">
             <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div>
@@ -238,45 +229,18 @@ export default function ServiceForm({
                     </div>
                 </div>
             </div>
-        </FormSection>
+        </ServicePanel>
     );
 
-    const extrasPanel = (
-        <FormSection title="Campos extras" icon="sliders" tone="violet" description="Campos personalizados deste serviço." collapsible={false}>
+    const extrasPanel = (asDetail = false) => (
+        <ServicePanel asDetail={asDetail} persistKey="service:extras" errors={errors} fields={['custom_fields']} summary={[]} title="Campos extras" icon="sliders" tone="violet" description="Campos personalizados deste serviço.">
             <CustomFieldsPanel
                 definitions={customFieldDefinitions}
                 values={data.custom_fields || {}}
                 onChange={(values) => setData('custom_fields', values)}
                 errors={errors}
             />
-        </FormSection>
-    );
-
-    const advancedCreateFields = (
-        <FormAdvancedSection description="Categoria, valores, fiscal e campos extras.">
-            <div className="space-y-4">
-                <FormGrid>
-                    <FormField label="Grupo / Categoria" htmlFor="category_id" span={6} error={getFieldError(errors, 'category_id')}>
-                        <EntityRelationField
-                            relationKey="productCategory"
-                            id="category_id"
-                            value={data.category_id ?? ''}
-                            onChange={(val) => setData('category_id', val || null)}
-                            options={categories}
-                            hasError={Boolean(getFieldError(errors, 'category_id'))}
-                            allowEmpty
-                        />
-                    </FormField>
-                    <FormField label="Código" htmlFor="sku" span={6} error={getFieldError(errors, 'sku')}>
-                        <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
-                    </FormField>
-                </FormGrid>
-                {detalhesPanel}
-                {valoresPanel}
-                {fiscalPanel}
-                {extrasPanel}
-            </div>
-        </FormAdvancedSection>
+        </ServicePanel>
     );
 
     return (
@@ -287,16 +251,19 @@ export default function ServiceForm({
             <ModuleTabsShell tabs={tabsForShell} activeTab={activeTab} onTabChange={setActiveTab}>
                 {activeTab === 'dados' && (
                     showEssentialCreate ? (
-                        <>
-                            {dadosPanel(true)}
-                            {advancedCreateFields}
-                        </>
-                    ) : dadosPanel(false)
+                        <div className="space-y-4">
+                            {dadosPanel}
+                            {valoresPanel(true)}
+                            {fiscalPanel(true)}
+                            {detalhesPanel(true)}
+                            {customFieldDefinitions.length > 0 && extrasPanel(true)}
+                        </div>
+                    ) : dadosPanel
                 )}
-                {activeTab === 'detalhes' && detalhesPanel}
-                {activeTab === 'valores' && valoresPanel}
-                {activeTab === 'fiscal' && fiscalPanel}
-                {activeTab === 'extras' && extrasPanel}
+                {activeTab === 'detalhes' && detalhesPanel()}
+                {activeTab === 'valores' && valoresPanel()}
+                {activeTab === 'fiscal' && fiscalPanel()}
+                {activeTab === 'extras' && extrasPanel()}
             </ModuleTabsShell>
 
             <FormActions
@@ -342,4 +309,21 @@ export function defaultServiceFormData(service = null) {
         inss_rate: service?.inss_rate ?? '',
         custom_fields: service?.custom_fields ?? {},
     };
+}
+
+/** Mesmo painel como aba (edit) ou seção de detalhe recolhida (create). */
+function ServicePanel({ asDetail, title, icon, tone, description, summary, fields, errors, persistKey, children }) {
+    if (asDetail) {
+        return (
+            <FormDetailSection title={title} icon={icon} tone={tone} summary={summary} fields={fields} errors={errors} persistKey={persistKey}>
+                {children}
+            </FormDetailSection>
+        );
+    }
+
+    return (
+        <FormSection title={title} icon={icon} tone={tone} description={description} collapsible={false}>
+            {children}
+        </FormSection>
+    );
 }

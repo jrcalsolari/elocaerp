@@ -39,8 +39,15 @@ class SaleReopeningService
             $sale = $sale->fresh(['items']);
 
             if ($sale->warehouse_id !== null) {
-                $this->saleStockReservation->release($sale);
+                // QA2-COM-049: a emissão rejeitada já baixou o estoque (fulfill na transmissão); reabrir estorna essa saída.
+                $this->saleStockReservation->reverseFulfillment($sale, 'Estorno por reabertura da venda '.($sale->number ?? $sale->id));
+                // QA2-COM-047: a venda reaberta continua em aberto e segue reservando o que vai consumir.
+                $this->saleStockReservation->release($sale->fresh('items.product'));
+                $this->saleStockReservation->ensureReserved($sale->fresh('items.product'));
             }
+
+            // RN-PRD-07 (QA2-COM-044): o bem da frota só fica vendido em venda aprovada; reabrir devolve o bem.
+            app(SaleFleetAssetService::class)->revert($sale);
 
             $this->cancelOpenFinancialTitles($sale);
 
@@ -101,9 +108,10 @@ class SaleReopeningService
             ->exists();
 
         if ($paidTitles) {
-            throw new CancellationBlockedException([
-                'há títulos recebidos ou baixados — estorne as baixas antes de reabrir o pedido',
-            ]);
+            // QA2-X-014: a mensagem fala de reabrir, não de cancelar.
+            throw new InvalidArgumentException(
+                'Não é possível reabrir: há títulos recebidos ou baixados. Estorne as baixas antes de reabrir o pedido.',
+            );
         }
     }
 
@@ -113,7 +121,8 @@ class SaleReopeningService
             ->where('commercial_document_id', $sale->id)
             ->where('status', '!=', 'cancelled')
             ->where('paid_amount', '<=', 0)
-            ->whereDoesntHave('settlements')
+            // QA2-FIN-006: baixa estornada não prende o título (compensação, RN-FIN-04).
+            ->whereDoesntHave('settlements', fn ($settlements) => $settlements->whereDoesntHave('reversal'))
             ->each(function (FinancialTitle $title) {
                 $this->bankSlipReversalService->handleTitleCancellation($title, 'sale_reopen');
                 $title->update(['status' => 'cancelled']);

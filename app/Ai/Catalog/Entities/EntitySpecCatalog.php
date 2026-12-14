@@ -163,7 +163,7 @@ final class EntitySpecCatalog
             ],
             fields: [
                 'name' => 'Nome único (ex.: PIX, Boleto 30 dias)',
-                'type' => 'cash | pix | card | bank_slip | transfer',
+                'type' => 'cash | pix | card | bank_slip | transfer | other',
                 'scope' => 'receivable | payable | both',
                 'financial_account_id' => 'Conta financeira vinculada (use LookupRelatedTool)',
                 'max_installments' => 'Máximo de parcelas (1–120)',

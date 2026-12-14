@@ -14,6 +14,7 @@ export const entityPresentation = {
     'settings.sla-policies.index': { modalSize: 'fullscreen', modalModes: ['create', 'edit'] },
     'platform.tenants.index': { modalSize: 'fullscreen', modalModes: ['create', 'edit'] },
     'platform.inbound-webhooks.index': { modalSize: 'fullscreen', modalModes: [] },
+    'platform.ai-usage.index': { modalSize: 'fullscreen', modalModes: [] },
     'platform.activation.index': { modalSize: 'fullscreen', modalModes: ['create'] },
     'settings.users.index': { modalSize: 'fullscreen', modalModes: ['create', 'edit'] },
     'settings.roles.index': { modalSize: 'fullscreen', modalModes: ['create', 'edit'] },

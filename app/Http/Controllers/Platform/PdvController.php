@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Platform;
 use App\Enums\CommercialDocumentType;
 use App\Enums\PrintDocumentType;
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\CommercialDocument;
 use App\Models\Partner;
 use App\Models\PaymentMethod;
@@ -39,6 +40,16 @@ use InvalidArgumentException;
 
 class PdvController extends Controller
 {
+    /**
+     * @var array<string, string>
+     */
+    private const CASH_MOVEMENT_ATTRIBUTES = [
+        'amount' => 'valor',
+        'post_to_financial' => 'lançar no financeiro',
+        'partner_id' => 'parceiro',
+        'notes' => 'observações',
+    ];
+
     public function __construct(
         private readonly PdvService $pdvService,
         private readonly PdvSettingService $pdvSettings,
@@ -197,7 +208,7 @@ class PdvController extends Controller
             );
         }
 
-        if ($this->pdvService->nfceConfirmationRequired()) {
+        if ($this->pdvService->nfceConfirmationRequired($openSession)) {
             if (! $validated['transmit']) {
                 return redirect()->route('platform.pdv.index')
                     ->with('success', 'Pagamento salvo. Transmita a NFC-e para confirmar a venda.');
@@ -252,7 +263,12 @@ class PdvController extends Controller
     {
         $this->authorizePdv('pdv.sell');
 
-        $this->pdvService->cancelSale($sale);
+        try {
+            $this->pdvService->cancelSale($sale);
+        } catch (InvalidArgumentException $exception) {
+            // QA2-COM-060: venda finalizada (financeiro lançado) ou já cancelada volta 422 com a mensagem, não 500.
+            throw ValidationException::withMessages(['sale' => $exception->getMessage()]);
+        }
 
         return back()->with('success', 'Venda cancelada.');
     }
@@ -280,7 +296,7 @@ class PdvController extends Controller
             'post_to_financial' => ['boolean'],
             'partner_id' => ['nullable', 'exists:partners,id'],
             'notes' => ['nullable', 'string', 'max:500'],
-        ]);
+        ], ['amount.required' => 'Informe o valor do reforço.'], self::CASH_MOVEMENT_ATTRIBUTES);
 
         $this->pdvService->supply($session, $validated);
 
@@ -292,12 +308,13 @@ class PdvController extends Controller
         $this->authorizePdv('pdv.withdrawal');
         LocationAccess::resolveForAuthenticatedUser()->assertCanAccessBranch($session->branch_id);
 
+        // QA2-X-025: mensagens com o nome do campo em português.
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'min:0.01'],
             'post_to_financial' => ['boolean'],
             'partner_id' => ['nullable', 'exists:partners,id'],
             'notes' => ['nullable', 'string', 'max:500'],
-        ]);
+        ], ['amount.required' => 'Informe o valor da sangria.'], self::CASH_MOVEMENT_ATTRIBUTES);
 
         $this->pdvService->withdrawal($session, $validated);
 
@@ -525,7 +542,7 @@ class PdvController extends Controller
             'paymentMethods' => PaymentMethod::query()->where('available_pdv', true)->where('active', true)->orderBy('name')->get(['id', 'name', 'type', 'max_installments']),
             'partners' => $partners,
             'salespeople' => User::query()->orderBy('name')->limit(50)->get(['id', 'name']),
-            'emitNfceMode' => $this->pdvSettings->all()['emit_nfce_mode'] ?? '0',
+            'emitNfceMode' => $this->pdvService->nfceConfirmationRequired($session) ? '1' : '0',
             'openSale' => $this->pdvService->openCheckoutPresentation($session),
             'requireSalesperson' => (bool) ($this->pdvSettings->all()['require_salesperson'] ?? false),
             'requirePartner' => (bool) ($this->pdvSettings->all()['require_partner'] ?? false),
@@ -539,18 +556,9 @@ class PdvController extends Controller
      */
     protected function buildCompletedSaleFlash(CommercialDocument $sale): array
     {
-        $emitMode = (string) ($this->pdvSettings->all()['emit_nfce_mode'] ?? '0');
+        $emitMode = Branch::query()->whereKey($sale->branch_id)->value('nfce_emission_enabled') ? '1' : '0';
         $fiscalDocument = $this->pdvService->authorizedNfceForSale($sale);
         $nfceEmitted = $fiscalDocument !== null;
-
-        if ($emitMode === '2' && ! $nfceEmitted) {
-            try {
-                $fiscalDocument = $this->pdvService->emitNfceStub($sale);
-                $nfceEmitted = true;
-            } catch (\Throwable) {
-                // venda concluída; emissão automática falhou silenciosamente (stub)
-            }
-        }
 
         return [
             'id' => $sale->id,

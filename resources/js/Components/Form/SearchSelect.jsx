@@ -6,7 +6,14 @@ import {
     inputClasses,
     inputErrorClasses,
 } from '@/config/formClasses';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+/**
+ * QA2-X-004: o painel nunca monta milhares de opções de uma vez. Com 2.043 produtos, abrir o campo e digitar a
+ * primeira letra montava/desmontava todas as ComboboxOption (registro por opção no Headless UI) e travava a tela
+ * por ~20 s. A lista local mostra no máximo este tanto; o resto vem da busca no servidor (debounce) ou do filtro.
+ */
+export const MAX_VISIBLE_OPTIONS = 50;
 
 function resolveOptionLabel(opt, getOptionLabel) {
     const fromGetter = getOptionLabel?.(opt);
@@ -82,13 +89,32 @@ export default function SearchSelect({
         return () => clearTimeout(timer);
     }, [trimmedQuery]);
 
-    const localFiltered = options.filter((opt) =>
-        resolveOptionLabel(opt, getOptionLabel).toLowerCase().includes(trimmedQuery.toLowerCase()),
-    );
+    const { localFiltered, localTotal } = useMemo(() => {
+        const needle = trimmedQuery.toLowerCase();
+        const matches = [];
+        let total = 0;
+
+        for (const opt of options) {
+            if (needle !== '' && !resolveOptionLabel(opt, getOptionLabel).toLowerCase().includes(needle)) {
+                continue;
+            }
+
+            total += 1;
+
+            if (matches.length < MAX_VISIBLE_OPTIONS) {
+                matches.push(opt);
+            }
+        }
+
+        return { localFiltered: matches, localTotal: total };
+        // getOptionLabel costuma ser uma função inline: a lista só muda com as opções e a busca.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [options, trimmedQuery]);
 
     const filtered = asyncSearch
-        ? (trimmedQuery.length < 1 ? localFiltered : asyncOptions)
+        ? (trimmedQuery.length < 1 ? localFiltered : asyncOptions.slice(0, MAX_VISIBLE_OPTIONS))
         : localFiltered;
+    const hiddenCount = filtered === localFiltered ? Math.max(0, localTotal - localFiltered.length) : 0;
 
     let emptyMessage = 'Nenhum resultado';
     if (asyncSearch && trimmedQuery.length < 1 && localFiltered.length === 0) {
@@ -177,6 +203,11 @@ export default function SearchSelect({
                         </ComboboxOption>
                     );
                 })}
+                {!loading && hiddenCount > 0 && (
+                    <div className={dropdownEmptyClasses}>
+                        {`Mais ${hiddenCount} ${hiddenCount === 1 ? 'opção' : 'opções'}: digite o código ou a descrição para encontrar.`}
+                    </div>
+                )}
             </ComboboxOptions>
         </Combobox>
     );

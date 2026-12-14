@@ -11,6 +11,7 @@ import { assetStatusLabel } from '@/utils/assetStatus';
 import { formatDate } from '@/utils/datetime';
 import { reloadListData } from '@/hooks/useWorkspaceModal';
 import { router, useForm } from '@inertiajs/react';
+import { useConfirm } from '@/Components/ConfirmDialog';
 
 const formatDateTime = (value) =>
     value ? new Date(value).toLocaleString('pt-BR') : '—';
@@ -19,6 +20,7 @@ export default function AssetShowPanel({
     product,
     record,
     transitions = [],
+    saleReversal = null,
     hasLedgerHistory = false,
     canTransfer = false,
     warehouses = [],
@@ -28,6 +30,7 @@ export default function AssetShowPanel({
     listReloadExtras = {},
 }) {
     const asset = record;
+    const confirm = useConfirm();
     const customFieldEntries = (customFieldDefinitions ?? [])
         .map((definition) => ({
             label: definition.label,
@@ -122,6 +125,70 @@ export default function AssetShowPanel({
         );
     };
 
+    // QA2-COM-053: bem vendido por engano volta à frota com motivo e entrada de estorno (sem venda aprovada).
+    const reverseSale = async () => {
+        if (!saleReversal?.allowed) {
+            await confirm({
+                title: 'Desfazer venda do bem',
+                message: saleReversal?.message ?? 'Este bem não pode voltar à frota por aqui.',
+                confirmLabel: 'Entendi',
+                cancelLabel: 'Voltar',
+            });
+
+            return;
+        }
+
+        const reason = await confirm({
+            title: 'Desfazer venda do bem?',
+            message: 'O bem volta a "Disponível" na frota, com uma entrada de estorno no estoque de locação. Use só para bem marcado como vendido por engano.',
+            confirmLabel: 'Desfazer venda',
+            cancelLabel: 'Voltar',
+            prompt: {
+                label: 'Motivo',
+                placeholder: 'Ex.: venda lançada no bem errado',
+                minLength: 3,
+            },
+        });
+
+        if (typeof reason !== 'string') {
+            return;
+        }
+
+        router.post(
+            route('products.assets.reverse-sale', [product.id, asset.id]),
+            { reason },
+            {
+                preserveScroll: true,
+                onSuccess: refresh,
+                onError: (errors) => confirm({
+                    title: 'Não foi possível desfazer a venda',
+                    message: errors.reason ?? 'Tente novamente.',
+                    confirmLabel: 'Entendi',
+                    cancelLabel: 'Voltar',
+                }),
+            },
+        );
+    };
+
+    const heroActions = [
+        ...transitions.map((item) => ({
+            key: `transition-${item.value}`,
+            label: item.label,
+            icon: 'arrow-right-arrow-left',
+            variant: transitions.length === 1 ? 'primary' : undefined,
+            menu: transitions.length > 2,
+            section: 'Mudar situação',
+            onClick: () => transition(item.value),
+        })),
+        ...(saleReversal ? [{
+            key: 'reverse-sale',
+            label: 'Desfazer venda',
+            icon: 'rotate-left',
+            section: 'Mudar situação',
+            onClick: reverseSale,
+        }] : []),
+    ];
+
     const columns = [
         { key: 'meter_type', label: 'Tipo', render: (row) => row.meter_type },
         { key: 'value', label: 'Valor', render: (row) => Number(row.value).toLocaleString('pt-BR') },
@@ -148,15 +215,7 @@ export default function AssetShowPanel({
                     { label: 'Depósito', icon: 'warehouse', value: asset.warehouse?.name ?? '—' },
                     { label: 'Filial', icon: 'building', value: asset.branch?.name ?? '—' },
                 ]}
-                actions={transitions.map((item) => ({
-                    key: `transition-${item.value}`,
-                    label: item.label,
-                    icon: 'arrow-right-arrow-left',
-                    variant: transitions.length === 1 ? 'primary' : undefined,
-                    menu: transitions.length > 2,
-                    section: 'Mudar situação',
-                    onClick: () => transition(item.value),
-                }))}
+                actions={heroActions}
             />
             <ShowSection title="Identificação" icon="id-card">
                 <ShowFieldGrid columns={3}>

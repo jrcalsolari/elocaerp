@@ -10,7 +10,7 @@ import FormField from '@/Components/Form/FormField';
 import FormGrid, { fieldSpanClass } from '@/Components/Form/FormGrid';
 import FormRepeatableCard from '@/Components/Form/FormRepeatableCard';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import Select from '@/Components/Form/Select';
 import { codedOptionLabel, textareaClasses } from '@/config/formClasses';
 import InputLabel from '@/Components/InputLabel';
@@ -351,70 +351,106 @@ export default function ProductForm({
             )}
             <ModuleTabsShell tabs={tabsForShell} activeTab={activeTab} onTabChange={handleTabChange}>
                 {activeTab === 'dados' && (
-                    showEssentialCreate ? (
-                        <>
-                            <FormSection title="Identificação" icon="box" description="Nome, categoria e código para começar." collapsible={false}>
-                                <FormGrid>
-                                    <FormField label="Nome" htmlFor="name" required={req('name')} span={7} error={getFieldError(errors, 'name')}>
-                                        <TextInput id="name" className="block w-full" value={data.name} onChange={(e) => setData('name', e.target.value)} hasError={Boolean(getFieldError(errors, 'name'))} />
+                    <div className="space-y-4">
+                        <FormSection title="Identificação" icon="box" description="Nome, categoria e código. Como o produto funciona e as unidades vêm logo abaixo." collapsible={false}>
+                            <FormGrid>
+                                <FormField label="Nome" htmlFor="name" required={req('name')} span={7} error={getFieldError(errors, 'name')}>
+                                    <TextInput id="name" className="block w-full" value={data.name} onChange={(e) => setData('name', e.target.value)} hasError={Boolean(getFieldError(errors, 'name'))} />
+                                </FormField>
+                                <FormField label="Grupo / Categoria" htmlFor="category_id" required={req('category_id')} span={5} error={getFieldError(errors, 'category_id')}>
+                                    <EntityRelationField
+                                        relationKey="productCategory"
+                                        id="category_id"
+                                        value={data.category_id ?? ''}
+                                        onChange={(val) => setData('category_id', val || null)}
+                                        options={categories}
+                                        hasError={Boolean(getFieldError(errors, 'category_id'))}
+                                        allowEmpty
+                                    />
+                                </FormField>
+                                <FormField label="Código / SKU" htmlFor="sku" required={req('sku')} span={4} error={getFieldError(errors, 'sku')}>
+                                    <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
+                                </FormField>
+                                <FormField label="EAN / GTIN" htmlFor="gtin" span={4} error={getFieldError(errors, 'gtin')}>
+                                    <TextInput id="gtin" className="block w-full" value={data.gtin ?? ''} onChange={(e) => setData('gtin', e.target.value)} hasError={Boolean(getFieldError(errors, 'gtin'))} />
+                                </FormField>
+                                {showEssentialCreate && (
+                                    <FormField label="Preço de venda" htmlFor="sale_price" span={4} hint="Custos e margem ficam na aba Valores depois de salvar." error={getFieldError(errors, 'sale_price')}>
+                                        <CurrencyInput id="sale_price" value={data.sale_price ?? ''} onChange={(e) => setData('sale_price', e.target.value)} hasError={Boolean(getFieldError(errors, 'sale_price'))} />
                                     </FormField>
-                                    <FormField label="Grupo / Categoria" htmlFor="category_id" required={req('category_id')} span={5} error={getFieldError(errors, 'category_id')}>
-                                        <EntityRelationField
-                                            relationKey="productCategory"
-                                            id="category_id"
-                                            value={data.category_id ?? ''}
-                                            onChange={(val) => setData('category_id', val || null)}
-                                            options={categories}
-                                            hasError={Boolean(getFieldError(errors, 'category_id'))}
-                                            allowEmpty
-                                        />
-                                    </FormField>
-                                    <FormField label="Código / SKU" htmlFor="sku" required={req('sku')} span={12} error={getFieldError(errors, 'sku')}>
-                                        <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
-                                    </FormField>
-                                </FormGrid>
-                            </FormSection>
-                            <FormAdvancedSection description="Unidades, modo de controle e opções avançadas.">
-                                <FormGrid>
-                                    <FormField label="EAN / GTIN" htmlFor="gtin" span={2} error={getFieldError(errors, 'gtin')}>
-                                        <TextInput id="gtin" className="block w-full" value={data.gtin ?? ''} onChange={(e) => setData('gtin', e.target.value)} hasError={Boolean(getFieldError(errors, 'gtin'))} />
-                                    </FormField>
-                                    <FormField label="Unidade" htmlFor="unit" span={2} error={getFieldError(errors, 'unit')}>
-                                        {renderUnitSelect(data.unit, (val) => setData('unit', val), {
-                                            id: 'unit',
-                                            hasError: Boolean(getFieldError(errors, 'unit')),
-                                        })}
-                                    </FormField>
-                                    <FormField label="Unidade de venda" htmlFor="sale_unit" span={2} error={getFieldError(errors, 'sale_unit')}>
-                                        {renderUnitSelect(data.sale_unit ?? '', (val) => setData('sale_unit', val), {
-                                            id: 'sale_unit',
-                                            hasError: Boolean(getFieldError(errors, 'sale_unit')),
-                                            allowEmpty: true,
-                                        })}
-                                    </FormField>
-                                    <FormField label="Fator conversão" htmlFor="unit_conversion_factor" span={1} error={getFieldError(errors, 'unit_conversion_factor')}>
-                                        <TextInput id="unit_conversion_factor" type="number" step="0.000001" className="block w-full" value={data.unit_conversion_factor ?? ''} onChange={(e) => setData('unit_conversion_factor', e.target.value)} hasError={Boolean(getFieldError(errors, 'unit_conversion_factor'))} />
-                                    </FormField>
-                                    <FormField label="Modo de controle" htmlFor="control_mode" required={req('control_mode')} span={3} error={getFieldError(errors, 'control_mode')}>
-                                        <Select id="control_mode" value={data.control_mode} onChange={(e) => setData('control_mode', e.target.value)} hasError={Boolean(getFieldError(errors, 'control_mode'))}>
-                                            {controlModeSelectOptions.map((opt) => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </Select>
-                                    </FormField>
-                                    <div className="col-span-12">
-                                        <ToggleGroup title="Opções do produto" description="Defina como este produto se comporta no estoque e fiscal.">
-                                            {usesRentals && <ToggleOption label="Disponível para locação" description="Frota seriada para locação" checked={data.rental_enabled !== false} onChange={(checked) => setData('rental_enabled', checked)} />}
-                                            {usesSales && <ToggleOption label="Disponível para venda" description="Estoque quantitativo e/ou venda de bem da frota" checked={data.sale_enabled !== false} onChange={(checked) => setData('sale_enabled', checked)} />}
-                                            {usesStock && <ToggleOption label="Movimenta estoque" description="Controla saldo em depósitos" checked={trackStock} onChange={setTrackStock} />}
-                                            {usesFiscal && <ToggleOption label="Habilitar NF" description="Permite emissão de nota fiscal" checked={data.enable_nf !== false} onChange={(checked) => setData('enable_nf', checked)} />}
-                                            <ToggleOption label="Possui variações" description="Grades de SKU/preço" checked={Boolean(data.has_variations)} onChange={(checked) => setData('has_variations', checked)} />
-                                            <ToggleOption label="Possui composição (BOM)" description="Kit montado por outros produtos" checked={Boolean(data.has_composition)} onChange={(checked) => setData('has_composition', checked)} />
-                                        </ToggleGroup>
-                                    </div>
-                                </FormGrid>
-                            </FormAdvancedSection>
-                            {usesMerchandiseFiscal && (data.sale_enabled !== false || Boolean(data.pdv_enabled)) && (
+                                )}
+                            </FormGrid>
+                        </FormSection>
+
+                        <FormDetailSection
+                            title="Como o produto funciona"
+                            icon="gears"
+                            tone="violet"
+                            persistKey="product:behavior"
+                            errors={errors}
+                            fields={['control_mode', 'rental_enabled', 'sale_enabled', 'tracks_stock', 'enable_nf', 'has_variations', 'has_composition']}
+                            summary={[
+                                controlModeSelectOptions.find((option) => option.value === data.control_mode)?.label,
+                                usesRentals && data.rental_enabled !== false ? 'Locação' : null,
+                                usesSales && data.sale_enabled !== false ? 'Venda' : null,
+                                usesStock && trackStock ? 'Movimenta estoque' : null,
+                                data.has_variations ? 'Variações' : null,
+                                data.has_composition ? 'Composição' : null,
+                            ]}
+                        >
+                            <FormGrid>
+                                <FormField label="Modo de controle" htmlFor="control_mode" span={4} error={getFieldError(errors, 'control_mode')}>
+                                    <Select id="control_mode" value={data.control_mode} onChange={(e) => setData('control_mode', e.target.value)} hasError={Boolean(getFieldError(errors, 'control_mode'))}>
+                                        {controlModeSelectOptions.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </Select>
+                                </FormField>
+                                <div className="col-span-12">
+                                    <ToggleGroup title="Opções do produto" description="Defina como este produto se comporta no estoque e fiscal.">
+                                        {usesRentals && <ToggleOption label="Disponível para locação" description="Frota seriada para locação" checked={data.rental_enabled !== false} onChange={(checked) => setData('rental_enabled', checked)} />}
+                                        {usesSales && <ToggleOption label="Disponível para venda" description="Estoque quantitativo e/ou venda de bem da frota" checked={data.sale_enabled !== false} onChange={(checked) => setData('sale_enabled', checked)} />}
+                                        {usesStock && <ToggleOption label="Movimenta estoque" description="Controla saldo em depósitos" checked={trackStock} onChange={setTrackStock} />}
+                                        {usesFiscal && <ToggleOption label="Habilitar NF" description="Permite emissão de nota fiscal" checked={data.enable_nf !== false} onChange={(checked) => setData('enable_nf', checked)} />}
+                                        <ToggleOption label="Possui variações" description="Grades de SKU/preço" checked={Boolean(data.has_variations)} onChange={(checked) => setData('has_variations', checked)} />
+                                        <ToggleOption label="Possui composição (BOM)" description="Kit montado por outros produtos" checked={Boolean(data.has_composition)} onChange={(checked) => setData('has_composition', checked)} />
+                                    </ToggleGroup>
+                                </div>
+                            </FormGrid>
+                        </FormDetailSection>
+
+                        <FormDetailSection
+                            title="Unidades"
+                            icon="ruler-combined"
+                            persistKey="product:units"
+                            errors={errors}
+                            fields={['unit', 'sale_unit', 'unit_conversion_factor']}
+                            summary={[
+                                data.unit,
+                                data.sale_unit ? { label: 'Venda', value: data.unit_conversion_factor ? `${data.sale_unit} ×${data.unit_conversion_factor}` : data.sale_unit } : null,
+                            ]}
+                        >
+                            <FormGrid>
+                                <FormField label="Unidade" htmlFor="unit" span={4} error={getFieldError(errors, 'unit')}>
+                                    {renderUnitSelect(data.unit, (val) => setData('unit', val), {
+                                        id: 'unit',
+                                        hasError: Boolean(getFieldError(errors, 'unit')),
+                                    })}
+                                </FormField>
+                                <FormField label="Unidade de venda" htmlFor="sale_unit" span={4} error={getFieldError(errors, 'sale_unit')}>
+                                    {renderUnitSelect(data.sale_unit ?? '', (val) => setData('sale_unit', val), {
+                                        id: 'sale_unit',
+                                        hasError: Boolean(getFieldError(errors, 'sale_unit')),
+                                        allowEmpty: true,
+                                    })}
+                                </FormField>
+                                <FormField label="Fator conversão" htmlFor="unit_conversion_factor" span={4} error={getFieldError(errors, 'unit_conversion_factor')}>
+                                    <TextInput id="unit_conversion_factor" type="number" step="0.000001" className="block w-full" value={data.unit_conversion_factor ?? ''} onChange={(e) => setData('unit_conversion_factor', e.target.value)} hasError={Boolean(getFieldError(errors, 'unit_conversion_factor'))} />
+                                </FormField>
+                            </FormGrid>
+                        </FormDetailSection>
+
+                            {showEssentialCreate && usesMerchandiseFiscal && (data.sale_enabled !== false || Boolean(data.pdv_enabled)) && (
                                 <FormSection title="Fiscal da venda" icon="percent" tone="rose" description="NCM, origem e grupo tributário são obrigatórios para vender este produto." collapsible={false}>
                                     <FormGrid>
                                         <FormField label="NCM" htmlFor="ncm_id" span={12} required error={getFieldError(errors, 'ncm_id')}>
@@ -459,66 +495,7 @@ export default function ProductForm({
                                     </FormGrid>
                                 </FormSection>
                             )}
-                        </>
-                    ) : (
-                    <FormSection title="Identificação" icon="box" description="Nome, código e comportamento do produto." collapsible={false}>
-                        <FormGrid>
-                            <FormField label="Nome" htmlFor="name" required={req('name')} span={7} error={getFieldError(errors, 'name')}>
-                                <TextInput id="name" className="block w-full" value={data.name} onChange={(e) => setData('name', e.target.value)} hasError={Boolean(getFieldError(errors, 'name'))} />
-                            </FormField>
-                            <FormField label="Grupo / Categoria" htmlFor="category_id" required={req('category_id')} span={5} error={getFieldError(errors, 'category_id')}>
-                                <EntityRelationField
-                                    relationKey="productCategory"
-                                    id="category_id"
-                                    value={data.category_id ?? ''}
-                                    onChange={(val) => setData('category_id', val || null)}
-                                    options={categories}
-                                    hasError={Boolean(getFieldError(errors, 'category_id'))}
-                                    allowEmpty
-                                />
-                            </FormField>
-                            <FormField label="Código / SKU" htmlFor="sku" required={req('sku')} span={2} error={getFieldError(errors, 'sku')}>
-                                <TextInput id="sku" className="block w-full" value={data.sku} onChange={(e) => setData('sku', e.target.value)} hasError={Boolean(getFieldError(errors, 'sku'))} />
-                            </FormField>
-                            <FormField label="EAN / GTIN" htmlFor="gtin" span={2} error={getFieldError(errors, 'gtin')}>
-                                <TextInput id="gtin" className="block w-full" value={data.gtin ?? ''} onChange={(e) => setData('gtin', e.target.value)} hasError={Boolean(getFieldError(errors, 'gtin'))} />
-                            </FormField>
-                            <FormField label="Unidade" htmlFor="unit" span={2} error={getFieldError(errors, 'unit')}>
-                                {renderUnitSelect(data.unit, (val) => setData('unit', val), {
-                                    id: 'unit',
-                                    hasError: Boolean(getFieldError(errors, 'unit')),
-                                })}
-                            </FormField>
-                            <FormField label="Unidade de venda" htmlFor="sale_unit" span={2} error={getFieldError(errors, 'sale_unit')}>
-                                {renderUnitSelect(data.sale_unit ?? '', (val) => setData('sale_unit', val), {
-                                    id: 'sale_unit',
-                                    hasError: Boolean(getFieldError(errors, 'sale_unit')),
-                                    allowEmpty: true,
-                                })}
-                            </FormField>
-                            <FormField label="Fator conversão" htmlFor="unit_conversion_factor" span={1} error={getFieldError(errors, 'unit_conversion_factor')}>
-                                <TextInput id="unit_conversion_factor" type="number" step="0.000001" className="block w-full" value={data.unit_conversion_factor ?? ''} onChange={(e) => setData('unit_conversion_factor', e.target.value)} hasError={Boolean(getFieldError(errors, 'unit_conversion_factor'))} />
-                            </FormField>
-                            <FormField label="Modo de controle" htmlFor="control_mode" required={req('control_mode')} span={3} error={getFieldError(errors, 'control_mode')}>
-                                <Select id="control_mode" value={data.control_mode} onChange={(e) => setData('control_mode', e.target.value)} hasError={Boolean(getFieldError(errors, 'control_mode'))}>
-                                    {controlModeSelectOptions.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                    ))}
-                                </Select>
-                            </FormField>
-                            <div className="col-span-12">
-                                <ToggleGroup title="Opções do produto" description="Defina como este produto se comporta no estoque e fiscal.">
-                                    {usesRentals && <ToggleOption label="Disponível para locação" description="Frota seriada para locação" checked={data.rental_enabled !== false} onChange={(checked) => setData('rental_enabled', checked)} />}
-                                    {usesSales && <ToggleOption label="Disponível para venda" description="Estoque quantitativo e/ou venda de bem da frota" checked={data.sale_enabled !== false} onChange={(checked) => setData('sale_enabled', checked)} />}
-                                    {usesStock && <ToggleOption label="Movimenta estoque" description="Controla saldo em depósitos" checked={trackStock} onChange={setTrackStock} />}
-                                    {usesFiscal && <ToggleOption label="Habilitar NF" description="Permite emissão de nota fiscal" checked={data.enable_nf !== false} onChange={(checked) => setData('enable_nf', checked)} />}
-                                    <ToggleOption label="Possui variações" description="Grades de SKU/preço" checked={Boolean(data.has_variations)} onChange={(checked) => setData('has_variations', checked)} />
-                                    <ToggleOption label="Possui composição (BOM)" description="Kit montado por outros produtos" checked={Boolean(data.has_composition)} onChange={(checked) => setData('has_composition', checked)} />
-                                </ToggleGroup>
-                            </div>
-                        </FormGrid>
-                    </FormSection>
-                    )
+                    </div>
                 )}
 
                 {activeTab === 'detalhes' && (

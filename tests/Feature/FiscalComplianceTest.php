@@ -108,7 +108,7 @@ test('PIS mode non_cumulative na filial aplica alíquotas LR', function () {
 
     $result = withTenant(function () use ($engine) {
         $branch = Branch::query()->first();
-        $branch?->update(['rental_pis_mode' => 'non_cumulative', 'tax_regime' => 'lucro_presumido']);
+        $branch?->update(['rental_pis_mode' => 'non_cumulative', 'tax_regime' => 'lucro_real']);
 
         return $engine->calculate([
             'base_amount' => 1000,
@@ -120,6 +120,26 @@ test('PIS mode non_cumulative na filial aplica alíquotas LR', function () {
 
     expect($result['legacy']['pis']['rate'])->toBe(1.65);
     expect($result['legacy']['cofins']['rate'])->toBe(7.6);
+});
+
+test('locação no lucro presumido fica no PIS e COFINS cumulativos mesmo com a filial marcada como não cumulativa', function () {
+    $engine = app(TaxEngineService::class);
+
+    $result = withTenant(function () use ($engine) {
+        $branch = Branch::query()->first();
+        $branch?->update(['rental_pis_mode' => 'non_cumulative', 'tax_regime' => 'lucro_presumido']);
+
+        return $engine->calculate([
+            'base_amount' => 1000,
+            'competence_date' => '2026-08-01',
+            'branch' => $branch,
+            'lines' => [['type' => 'rental', 'amount' => 1000, 'own_asset' => true]],
+        ]);
+    });
+
+    expect($result['legacy']['pis']['rate'])->toBe(0.65)
+        ->and($result['legacy']['cofins']['rate'])->toBe(3.0)
+        ->and($result['legacy']['pis']['cumulative'])->toBeTrue();
 });
 
 test('usage_location_ibge diferente gera ind_dest 1', function () {

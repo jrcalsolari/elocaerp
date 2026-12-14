@@ -114,8 +114,10 @@ export function SaleReturnCreateForm({
             }
 
             applyLoadedSale(payload.sale);
-        } catch {
-            setLookupError('Não foi possível carregar a venda.');
+        } catch (error) {
+            setLookupError(error?.response?.status === 404
+                ? 'Venda sem saída de estoque para devolver: só vendas aprovadas com baixa do estoque ou finalizadas podem ser devolvidas.'
+                : 'Não foi possível carregar a venda.');
         } finally {
             setLookupLoading(false);
         }
@@ -139,6 +141,16 @@ export function SaleReturnCreateForm({
     );
 
     const difference = useMemo(() => Math.round((returnTotal - exchangeTotal) * 100) / 100, [returnTotal, exchangeTotal]);
+    // QA2-FIN-008: o crédito do cliente abate primeiro o saldo em aberto dos títulos a receber da venda.
+    const openReceivable = Number(loadedSale?.open_receivable ?? 0);
+    const abatement = useMemo(
+        () => Math.round(Math.min(Math.max(difference, 0), openReceivable) * 100) / 100,
+        [difference, openReceivable],
+    );
+    const refundable = useMemo(
+        () => Math.round(Math.max(0, difference - abatement) * 100) / 100,
+        [difference, abatement],
+    );
 
     const returnLines = useMemo(
         () => data.items.map((item) => ({
@@ -165,15 +177,17 @@ export function SaleReturnCreateForm({
             returnTotal={returnTotal}
             exchangeTotal={exchangeTotal}
             refundAmount={data.refund_amount}
+            abatement={abatement}
+            refundable={refundable}
         />
     );
 
     useEffect(() => {
-        if (Math.abs(Number(data.refund_amount ?? 0) - difference) > 0.009) {
-            setData('refund_amount', difference > 0 ? difference : 0);
+        if (Math.abs(Number(data.refund_amount ?? 0) - refundable) > 0.009) {
+            setData('refund_amount', refundable > 0 ? refundable : 0);
         }
 
-        if (difference <= 0) {
+        if (refundable <= 0) {
             if (data.installments.length > 0) {
                 setData('installments', []);
             }
@@ -188,21 +202,21 @@ export function SaleReturnCreateForm({
         const current = data.installments[0];
         const synced = {
             due_date: data.issue_date,
-            amount: difference,
+            amount: refundable,
             payment_method: data.payment_method,
             notes: current?.notes ?? '',
         };
 
         if (
             data.installments.length !== 1
-            || Math.abs(Number(current?.amount ?? 0) - difference) > 0.009
+            || Math.abs(Number(current?.amount ?? 0) - refundable) > 0.009
             || current?.payment_method !== data.payment_method
             || current?.due_date !== data.issue_date
         ) {
             setData('installments', [synced]);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [difference, data.payment_method, data.issue_date, data.payment_terms]);
+    }, [refundable, data.payment_method, data.issue_date, data.payment_terms]);
 
     const updateReturnItem = (index, field, value) => {
         const items = [...data.items];
@@ -399,12 +413,36 @@ export function SaleReturnCreateForm({
                         </FormSection>
                     )}
 
-                    {difference > 0 && (
+                    {loadedSale?.authorized_nfe ? (
+                        <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+                            A venda {loadedSale.number} tem a NF-e {loadedSale.authorized_nfe.number ?? ''} autorizada. A mercadoria devolvida precisa
+                            da NF-e de devolução (entrada, finalidade 4, referenciando a chave da NF-e da venda), emitida pela empresa ou recebida do cliente.
+                            O sistema ainda não emite a NF-e de devolução: emita-a no emissor fiscal e guarde a chave nas observações.
+                        </div>
+                    ) : null}
+
+                    {abatement > 0 && (
+                        <FormSection
+                            title="Abatimento no a receber"
+                            icon="file-invoice-dollar"
+                            description={`Saldo em aberto da venda: ${formatMoney(openReceivable)}`}
+                            collapsible={false}
+                        >
+                            <p className="text-sm text-gray-700 dark:text-gray-200">
+                                {formatMoney(abatement)} da devolução abatem os títulos a receber em aberto da venda, das parcelas mais distantes para as mais próximas.
+                                {refundable > 0
+                                    ? ` Só o excedente (${formatMoney(refundable)}, que o cliente já pagou) é devolvido a ele.`
+                                    : ' Nada é devolvido ao cliente: ele ainda não pagou esse valor.'}
+                            </p>
+                        </FormSection>
+                    )}
+
+                    {refundable > 0 && (
                         <FormSection
                             title="Estorno de pagamento"
                             icon="money-bill-transfer"
                             tone="amber"
-                            description={`Diferença a estornar: ${formatMoney(difference)}`}
+                            description={`Valor a devolver ao cliente: ${formatMoney(refundable)}`}
                             collapsible={false}
                         >
                             <FormGrid>
@@ -426,6 +464,7 @@ export function SaleReturnCreateForm({
                                 </FormField>
                             </FormGrid>
                             {errors.payment_method && <p className="mt-2 text-sm text-red-600">{errors.payment_method}</p>}
+                            {errors.refund_amount && <p className="mt-2 text-sm text-red-600">{errors.refund_amount}</p>}
                         </FormSection>
                     )}
                 </div>

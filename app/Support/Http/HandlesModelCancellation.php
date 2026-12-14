@@ -20,9 +20,10 @@ trait HandlesModelCancellation
         ?callable $beforeCancel = null,
         string $errorBag = 'cancel',
         ?RedirectResponse $successRedirect = null,
+        ?string $reason = null,
     ): RedirectResponse {
         try {
-            app(EntityCancellationService::class)->cancel($model, $beforeCancel);
+            app(EntityCancellationService::class)->cancel($model, $beforeCancel, $reason);
 
             return ($successRedirect ?? back())->with('success', $successMessage);
         } catch (CancellationBlockedException $e) {
@@ -40,10 +41,11 @@ trait HandlesModelCancellation
         string $successMessage,
         ?callable $beforeEach = null,
         string $errorBag = 'cancel',
+        ?string $reason = null,
     ): RedirectResponse {
         $models = $modelClass::query()->whereIn('id', $request->validated('ids'))->get();
 
-        return $this->bulkCancelCollection($models, $successMessage, $beforeEach, $errorBag);
+        return $this->bulkCancelCollection($models, $successMessage, $beforeEach, $errorBag, $reason);
     }
 
     /**
@@ -55,9 +57,10 @@ trait HandlesModelCancellation
         string $successMessage,
         ?callable $beforeEach = null,
         string $errorBag = 'cancel',
+        ?string $reason = null,
     ): RedirectResponse {
         try {
-            app(EntityCancellationService::class)->bulkCancel($models, $beforeEach);
+            app(EntityCancellationService::class)->bulkCancel($models, $beforeEach, $reason);
 
             return back()->with('success', $successMessage);
         } catch (CancellationBlockedException $e) {
@@ -71,9 +74,10 @@ trait HandlesModelCancellation
     protected function cancelModelJson(
         Model $model,
         ?callable $beforeCancel = null,
+        ?string $reason = null,
     ): JsonResponse {
         try {
-            app(EntityCancellationService::class)->cancel($model, $beforeCancel);
+            app(EntityCancellationService::class)->cancel($model, $beforeCancel, $reason);
 
             return response()->json(null, 204);
         } catch (CancellationBlockedException $e) {

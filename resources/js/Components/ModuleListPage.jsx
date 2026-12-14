@@ -1,6 +1,7 @@
 import AppShell from '@/Layouts/AppShell';
 import DataTable from '@/Components/DataTable';
 import KanbanBoard from '@/Components/Kanban/KanbanBoard';
+import { useKanbanStatusMove } from '@/Components/Status/useKanbanStatusMove';
 import { resolveVisibleMoneyTotals } from '@/Components/ListMoneySummaryCards';
 import ListPageHeader from '@/Components/ListPageHeader';
 import ResizableSplit from '@/Components/ResizableSplit';
@@ -99,6 +100,11 @@ export default function ModuleListPage({
     const handleKanbanFlash = useCallback((id) => {
         setKanbanFlashId(id);
     }, []);
+
+    const kanbanStatusMove = useKanbanStatusMove({
+        columns: kanbanColumns,
+        onMoved: () => fetchList({ view: 'kanban' }),
+    });
 
     useKanbanRealtime({
         enabled: isKanban && Boolean(kanbanEntity),
@@ -300,7 +306,9 @@ export default function ModuleListPage({
                             onShowInTable={handleShowInTable}
                             onToggleView={() => setView(view === 'kanban' ? 'table' : 'kanban')}
                             flashId={kanbanFlashId}
+                            onCardMove={kanbanStatusMove.onCardMove}
                         />
+                        {kanbanStatusMove.element}
                     </div>
                 ) : (
                     !hideTable && (

@@ -1,3 +1,4 @@
+import { formatQty } from '@/utils/quantity';
 import StatusBadge from '@/Components/StatusBadge';
 import {
     RecordShowHero,
@@ -50,7 +51,7 @@ function ItemGroupTable({ title, icon = 'boxes-stacked', items }) {
                 rows={items}
                 columns={[
                     { key: 'product', label: 'Produto', render: (item) => <span className="font-medium">{item.product?.name ?? item.description ?? '—'}</span> },
-                    { key: 'quantity', label: 'Qtd', align: 'end', render: (item) => item.quantity ?? '—' },
+                    { key: 'quantity', label: 'Qtd', align: 'end', render: (item) => formatQty(item.quantity) },
                     { key: 'unit_price', label: 'Unitário', align: 'end', render: (item) => formatMoney(item.unit_price) },
                     { key: 'total', label: 'Total', align: 'end', render: (item) => <span className="font-semibold">{formatMoney(item.total)}</span> },
                 ]}

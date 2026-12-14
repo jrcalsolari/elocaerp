@@ -3,12 +3,15 @@
 namespace App\Models;
 
 use App\Enums\BankSlipStatus;
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 class BankSlip extends Model
 {
+    use HasStatusDefinition;
+
     protected $fillable = [
         'uuid',
         'financial_title_id',

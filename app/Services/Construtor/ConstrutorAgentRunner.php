@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Construtor;
 
+use App\Ai\Usage\AiUsageContext;
 use App\Construtor\Agents\ConstrutorAgent;
 use App\Construtor\Codegen\PageFileSyncService;
 use App\Construtor\Runtime\AgentRun;
@@ -12,6 +13,7 @@ use App\Construtor\Runtime\PageDraft;
 use App\Construtor\Runtime\PageVerifier;
 use App\Construtor\Runtime\PreviewErrorStore;
 use App\Construtor\Schema\SchemaApplyService;
+use App\Enums\AiUsageSource;
 use App\Enums\ConstrutorRenderMode;
 use App\Events\Realtime\ConstrutorMessageSent;
 use App\Models\ConstrutorConversation;
@@ -73,7 +75,6 @@ class ConstrutorAgentRunner
         private readonly PageVerifier $verifier,
         private readonly ConstrutorVersionService $versions,
         private readonly PageFileSyncService $fileSync,
-        private readonly UsageRecorder $usage,
         private readonly SchemaApplyService $schema,
     ) {}
 
@@ -82,6 +83,21 @@ class ConstrutorAgentRunner
      * @return array<string, mixed> payload salvo na mensagem do assistente
      */
     public function run(ConstrutorPage $page, User $user, ConstrutorConversation $conversation, string $message, array $options = []): array
+    {
+        return AiUsageContext::scope([
+            'source' => AiUsageSource::Construtor,
+            'user_id' => $user->id,
+            'screen_key' => 'construtor.studio',
+            'construtor_page_id' => $page->id,
+            'run_id' => $options['run_id'] ?? null,
+        ], fn () => $this->runTurn($page, $user, $conversation, $message, $options));
+    }
+
+    /**
+     * @param  array{action?: string|null, selected_element?: array<string, mixed>|null, reference_image?: string|null, reference_image_path?: string|null, run_id?: string|null}  $options
+     * @return array<string, mixed>
+     */
+    private function runTurn(ConstrutorPage $page, User $user, ConstrutorConversation $conversation, string $message, array $options): array
     {
         Auth::setUser($user);
         $runId = (string) ($options['run_id'] ?? Str::uuid7());
@@ -95,7 +111,6 @@ class ConstrutorAgentRunner
             'reference_image' => $options['reference_image'] ?? null,
         ];
 
-        $startedAt = microtime(true);
         $attachments = $this->attachments($options['reference_image_path'] ?? null);
 
         try {
@@ -119,17 +134,11 @@ class ConstrutorAgentRunner
             $payload = $run->isPlanMode() || $proposedPlanOnly
                 ? $this->planPayload($run, $text)
                 : $this->buildPayload($run, $text, $message);
-
-            $this->recordUsage($page, $user, $usage, 'success', $startedAt);
-            $this->recordSubagentUsage($page, $user, $run);
         } catch (AgentRunCancelled) {
-            $this->recordSubagentUsage($page, $user, $run ?? null);
             $payload = ['assistantMessage' => 'Geração cancelada. Nada foi alterado na tela.', 'applied' => false, 'mode' => 'build'];
         } catch (Throwable $exception) {
             report($exception);
             Log::error('construtor.agent_failed', ['page_id' => $page->id, 'error' => $exception->getMessage()]);
-            $this->recordUsage($page, $user, ['input' => 0, 'output' => 0], 'error', $startedAt);
-            $this->recordSubagentUsage($page, $user, $run ?? null);
             $payload = [
                 'assistantMessage' => $this->humanize($exception),
                 'applied' => false,
@@ -501,51 +510,6 @@ class ConstrutorAgentRunner
     private function sumUsage(array $first, array $second): array
     {
         return ['input' => $first['input'] + $second['input'], 'output' => $first['output'] + $second['output']];
-    }
-
-    /**
-     * @param  array{input: int, output: int}  $usage
-     */
-    private function recordUsage(ConstrutorPage $page, User $user, array $usage, string $status, float $startedAt): void
-    {
-        if (! tenancy()->initialized) {
-            return;
-        }
-
-        $this->usage->record(
-            tenantId: (string) tenant('id'),
-            userId: (string) $user->id,
-            pageId: $page->id,
-            provider: (string) config('construtor.agent.provider'),
-            model: (string) config('construtor.agent.model'),
-            inputTokens: $usage['input'],
-            outputTokens: $usage['output'],
-            status: $status,
-            durationMs: (int) round((microtime(true) - $startedAt) * 1000),
-            metadata: ['agent' => true],
-        );
-    }
-
-    private function recordSubagentUsage(ConstrutorPage $page, User $user, ?AgentRun $run): void
-    {
-        $usage = $run?->subagentUsage() ?? ['input' => 0, 'output' => 0];
-
-        if (! tenancy()->initialized || $usage['input'] + $usage['output'] === 0) {
-            return;
-        }
-
-        $this->usage->record(
-            tenantId: (string) tenant('id'),
-            userId: (string) $user->id,
-            pageId: $page->id,
-            provider: (string) config('construtor.agent.provider'),
-            model: (string) config('construtor.agent.explore_model'),
-            inputTokens: $usage['input'],
-            outputTokens: $usage['output'],
-            status: 'success',
-            durationMs: 0,
-            metadata: ['agent' => true, 'subagent' => 'explore_data'],
-        );
     }
 
     private function humanize(Throwable $exception): string

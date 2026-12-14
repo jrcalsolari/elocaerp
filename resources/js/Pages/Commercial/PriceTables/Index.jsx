@@ -14,6 +14,26 @@ import { useCrudListPage } from '@/hooks/useCrudListPage';
 import { reloadListData } from '@/hooks/useWorkspaceModal';
 import { useMemo } from 'react';
 
+const validityBadges = {
+    current: { label: 'Vigente', className: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-800' },
+    expired: { label: 'Vencida', className: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-800' },
+    upcoming: { label: 'Futura', className: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800' },
+};
+
+function ValidityBadge({ status }) {
+    const badge = validityBadges[status];
+
+    if (!badge) {
+        return '—';
+    }
+
+    return (
+        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${badge.className}`}>
+            {badge.label}
+        </span>
+    );
+}
+
 const listOnly = ['items', 'filters', 'tqlSchema', 'fieldLabels', 'modalProps'];
 
 export default function Index({ items, filters, tqlSchema, fieldLabels, modalProps = null, exportConfig = null }) {
@@ -55,6 +75,11 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, modalPro
             { key: 'currency', label: 'Moeda', sortable: true },
             { key: 'valid_from', label: 'Válida de', sortable: true, render: (row) => formatDate(row.valid_from) },
             { key: 'valid_until', label: 'Válida até', render: (row) => formatDate(row.valid_until) },
+            {
+                key: 'validity_status',
+                label: 'Vigência',
+                render: (row) => <ValidityBadge status={row.validity_status} />,
+            },
             {
                 key: 'active',
                 label: 'Ativa',

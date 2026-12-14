@@ -7,7 +7,9 @@ import MaskedInput from '@/Components/Form/MaskedInput';
 import FormModalFooter from '@/Components/Form/FormModalFooter';
 import PersonPicker from '@/Components/Form/PersonPicker';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
+import { hasChoice, readRememberedContext, rememberContext, resolveContextDefault } from '@/hooks/useEssentialCreateMode';
 import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
 import TextInput from '@/Components/TextInput';
@@ -15,7 +17,13 @@ import { textareaClasses } from '@/config/formClasses';
 import { useCepLookup } from '@/hooks/useCepLookup';
 import { getFieldError, MASKS } from '@/utils/formErrors';
 import { resolveInitialPartnerId } from '@/utils/commercialCreateDefaults';
-import { defaultPriceTableId as resolveDefaultPriceTableId, resolveUnitPrice } from '@/utils/priceTable';
+import {
+    defaultPriceTableId as resolveDefaultPriceTableId,
+    isPriceTableValidOn,
+    priceTableNotice,
+    priceTableOptionsOn,
+    resolveUnitPrice,
+} from '@/utils/priceTable';
 import {
     normalizeItemAssetIds,
     resolveAllocationModeFromItems,
@@ -25,8 +33,9 @@ import RentalItemAssetFields from '@/Pages/Commercial/Documents/Partials/RentalI
 import { useForm } from '@inertiajs/react';
 import axios from 'axios';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { addCalendarDays, toCalendarDateInput } from '@/utils/datetime';
+import { addCalendarDays, formatDate, toCalendarDateInput } from '@/utils/datetime';
 import { formatMoney } from '@/utils/money';
+import { ACTIVE_PARTNERS_ONLY } from '@/config/entityRelations';
 
 const OPERATION_OPTIONS = [
     { value: 'rental', label: 'Locação' },
@@ -115,6 +124,7 @@ function recalculateRentalItems(items, products, pricingContext) {
                 commercialIntent: 'rental',
                 startDate: pricingContext.startDate,
                 endDate: pricingContext.endDate,
+                referenceDate: pricingContext.startDate,
                 fallbackPrice: product?.sale_price ?? item.unit_price ?? 0,
             }),
         };
@@ -133,8 +143,13 @@ function createDefaultFormData({
     initialPartnerId = '',
 }) {
     const today = todayIso();
-    const mainBranch = branches.find((branch) => branch.is_main) ?? branches[0];
-    const warehouse = warehouses.find((entry) => String(entry.branch_id) === String(mainBranch?.id)) ?? warehouses[0];
+    const remembered = readRememberedContext('commercial');
+    const mainBranchId = resolveContextDefault(branches, remembered.branch_id);
+    const mainBranch = branches.find((branch) => String(branch.id) === String(mainBranchId));
+    const branchWarehouses = warehouses.filter((entry) => String(entry.branch_id) === String(mainBranch?.id));
+    const rememberedWarehouseId = resolveContextDefault(branchWarehouses, remembered.warehouse_id, () => false);
+    // Depósito padrão da filial (QA2-COM-014): nunca o primeiro depósito de outra filial.
+    const warehouse = branchWarehouses.find((entry) => String(entry.id) === String(rememberedWarehouseId)) ?? branchWarehouses[0];
     const priceTableId = defaultRentalPriceTableId || resolveDefaultPriceTableId(priceTables);
     const endDate = addDaysIso(today, 30);
 
@@ -421,7 +436,18 @@ export function RentalQuickForm({
         endDate: data.end_date,
     }), [data.price_table_id, data.start_date, data.end_date, activePriceTableItems, activePriceTables]);
 
+    const repriceMounted = useRef(false);
+
     useEffect(() => {
+        // Na edição, abrir a locação não reprecifica os itens já gravados (QA2-COM-012).
+        if (!repriceMounted.current) {
+            repriceMounted.current = true;
+
+            if (isEditing) {
+                return;
+            }
+        }
+
         if (!data.price_table_id && activePriceTables.length === 0) {
             return;
         }
@@ -467,6 +493,7 @@ export function RentalQuickForm({
                     commercialIntent: 'rental',
                     startDate: initialRentalPrefill.start_date ?? data.start_date,
                     endDate: initialRentalPrefill.end_date ?? data.end_date,
+                    referenceDate: initialRentalPrefill.start_date ?? data.start_date,
                     fallbackPrice: product?.sale_price ?? 0,
                 }),
             }];
@@ -484,16 +511,40 @@ export function RentalQuickForm({
             priceTableId,
         });
 
-        setData({
+        // setData(objeto) do useForm substitui o data inteiro; sempre mesclar com o estado atual.
+        setData((current) => ({
+            ...current,
             price_table_id: priceTableId || '',
             items: nextItems,
-        });
+        }));
     };
+
+    // QA2-COM-020: vigência da tabela pela data do documento na tela (o início, que vira a emissão no salvar).
+    const priceReferenceDate = data.start_date || data.issue_date || '';
+    const priceTableOptions = useMemo(
+        () => priceTableOptionsOn(activePriceTables, priceReferenceDate, data.price_table_id),
+        [activePriceTables, priceReferenceDate, data.price_table_id],
+    );
+    const currentPriceTableNotice = priceTableNotice(activePriceTables, data.price_table_id, priceReferenceDate);
+
+    useEffect(() => {
+        if (isEditing || !data.price_table_id) {
+            return;
+        }
+
+        const selected = activePriceTables.find((table) => String(table.id) === String(data.price_table_id));
+
+        if (!selected || isPriceTableValidOn(selected, priceReferenceDate)) {
+            return;
+        }
+
+        handlePriceTableChange(resolveDefaultPriceTableId(activePriceTables, priceReferenceDate));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [priceReferenceDate]);
 
     const subtotal = (data.items || []).reduce((sum, item) => sum + lineTotal(item), 0);
     const total = Math.max(0, subtotal + Number(data.surcharge_amount || 0) - Number(data.discount || 0));
     const isRental = data.operation_type === 'rental';
-    const showEssentialCreate = !isEditing;
 
     const filteredWarehouses = useMemo(
         () => (data.branch_id
@@ -501,6 +552,23 @@ export function RentalQuickForm({
             : warehouses),
         [data.branch_id, warehouses],
     );
+
+    const handleBranchChange = (value) => {
+        const nextBranchId = value || '';
+        const nextWarehouses = nextBranchId
+            ? warehouses.filter((entry) => String(entry.branch_id) === String(nextBranchId))
+            : warehouses;
+        const nextWarehouse = nextWarehouses.find((entry) => String(entry.id) === String(data.warehouse_id)) ?? nextWarehouses[0];
+        const nextWarehouseId = nextWarehouse?.id ?? '';
+
+        setData((current) => ({ ...current, branch_id: nextBranchId, warehouse_id: nextWarehouseId }));
+        rememberContext('commercial', { branch_id: nextBranchId, warehouse_id: nextWarehouseId });
+    };
+
+    const handleWarehouseChange = (value) => {
+        setData('warehouse_id', value || '');
+        rememberContext('commercial', { warehouse_id: value || '' });
+    };
 
     const updateItem = (index, patch) => {
         const items = [...(data.items || [])];
@@ -592,6 +660,7 @@ export function RentalQuickForm({
                         start_date: data.start_date,
                         end_date: data.end_date,
                         warehouse_id: data.warehouse_id || undefined,
+                        except_document_id: record?.id || undefined,
                     });
                     next[productId] = result;
                 } catch {
@@ -608,9 +677,30 @@ export function RentalQuickForm({
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [data.end_date, data.items, data.start_date, data.warehouse_id]);
+    }, [data.end_date, data.items, data.start_date, data.warehouse_id, record?.id]);
 
-    const availabilityLabel = (productId) => {
+    // Quantidade já gravada do produto quando a edição mantém período e depósito (senão 0: tudo é validado de novo).
+    const savedExcessAllowance = (productId) => {
+        if (!isEditing) {
+            return 0;
+        }
+
+        const sameDay = (left, right) => String(left ?? '').slice(0, 10) === String(right ?? '').slice(0, 10);
+        const samePeriod = sameDay(record?.start_date, data.start_date)
+            && sameDay(record?.end_date || record?.start_date, data.end_date || data.start_date);
+
+        if (!samePeriod || String(record?.warehouse_id ?? '') !== String(data.warehouse_id ?? '')) {
+            return 0;
+        }
+
+        return (record?.items ?? [])
+            .filter((entry) => String(entry.product_id) === String(productId))
+            .reduce((sum, entry) => sum + Number(entry.quantity || 0), 0);
+    };
+
+    // QA2-COM-017: compara a quantidade pedida (soma das linhas do produto) com o saldo livre do período,
+    // o mesmo número que o backend usa para recusar a locação (política estrita, RN-DSP-09).
+    const availabilityStatus = (productId) => {
         const check = availabilityByProduct[productId];
 
         if (!check) {
@@ -618,16 +708,39 @@ export function RentalQuickForm({
         }
 
         if (check.tracks_stock) {
-            return check.available
-                ? `Saldo livre no período: ${check.available_qty ?? 0}`
-                : 'Indisponível no período';
+            const free = Number(check.available_qty ?? 0);
+            const requested = (data.items || [])
+                .filter((entry) => String(entry.product_id) === String(productId))
+                .reduce((sum, entry) => sum + Number(entry.quantity || 0), 0);
+
+            if (requested > free && requested <= savedExcessAllowance(productId)) {
+                // QA2-COM-028: mesma regra do backend (RentalAvailabilityGuard) — na edição sem mudar período nem
+                // depósito, só o aumento é recusado; o excesso já gravado não impede salvar os outros campos.
+                return {
+                    tone: 'warning',
+                    text: `Saldo livre no período: ${free} — pedido ${requested}. Excesso já gravado: a locação pode ser salva assim, mas aumentar a quantidade não será permitido.`,
+                };
+            }
+
+            if (requested > free) {
+                return {
+                    tone: 'danger',
+                    text: free > 0
+                        ? `Saldo livre no período: ${free} — pedido ${requested}. A locação não será salva acima do saldo.`
+                        : 'Indisponível no período. A locação não será salva com este item.',
+                };
+            }
+
+            return { tone: check.at_risk ? 'warning' : 'ok', text: `Saldo livre no período: ${free}` };
         }
 
         if (check.available) {
-            return check.at_risk ? 'Livre no período (em risco)' : 'Livre no período';
+            return check.at_risk
+                ? { tone: 'warning', text: 'Livre no período (em risco)' }
+                : { tone: 'ok', text: 'Livre no período' };
         }
 
-        return 'Indisponível no período';
+        return { tone: 'danger', text: 'Indisponível no período' };
     };
 
     const fetchProductAssets = useCallback(async (productId) => {
@@ -715,181 +828,114 @@ export function RentalQuickForm({
                 </p>
             ) : null}
 
-            {showEssentialCreate ? (
-                <>
-                    <FormSection
-                        title="Locação"
-                        icon="file-contract"
-                        dataTourSection="dados"
-                        description="Cliente, período e produtos — o restante o sistema preenche com os padrões da empresa."
-                        collapsible={false}
-                    >
-                        <FormGrid>
-                            <FormField label="Cliente" htmlFor="partner_id" span={6} required error={errors.partner_id}>
-                                <EntityRelationField
-                                    relationKey="partner"
-                                    value={data.partner_id}
-                                    onChange={(value) => setData('partner_id', value)}
-                                    options={partners}
-                                    allowEmpty
-                                    placeholder="Buscar cliente…"
-                                    hasError={Boolean(errors.partner_id)}
-                                />
-                            </FormField>
-                            <FormField label="Início" htmlFor="start_date" span={3} required error={errors.start_date}>
-                                <TextInput
-                                    id="start_date"
-                                    type="date"
-                                    value={data.start_date}
-                                    onChange={(e) => {
-                                        const value = e.target.value;
-                                        setData({
-                                            start_date: value,
-                                            issue_date: value,
-                                        });
-                                    }}
-                                />
-                            </FormField>
-                            <FormField label="Fim" htmlFor="end_date" span={3} error={errors.end_date}>
-                                <TextInput
-                                    id="end_date"
-                                    type="date"
-                                    value={data.end_date ?? ''}
-                                    onChange={(e) => setData('end_date', e.target.value)}
-                                />
-                            </FormField>
-                        </FormGrid>
-                    </FormSection>
-                </>
-            ) : (
-                <>
-                    <FormSection title="Dados gerais" icon="file-contract" dataTourSection="dados" collapsible={false}>
-                        <FormGrid>
-                            <FormField label="Tipo" htmlFor="operation_type" span={2} required error={errors.operation_type}>
-                                <DropdownSelect
-                                    id="operation_type"
-                                    value={data.operation_type}
-                                    onChange={(value) => setData('operation_type', value)}
-                                    options={OPERATION_OPTIONS}
-                                    hasError={Boolean(errors.operation_type)}
-                                />
-                            </FormField>
-                            <FormField label="Cliente" htmlFor="partner_id" span={4} required error={errors.partner_id}>
-                                <EntityRelationField
-                                    relationKey="partner"
-                                    value={data.partner_id}
-                                    onChange={(value) => setData('partner_id', value)}
-                                    options={partners}
-                                    allowEmpty
-                                    placeholder="Buscar cliente…"
-                                    hasError={Boolean(errors.partner_id)}
-                                />
-                            </FormField>
-                            {branches.length > 0 && (
-                                <FormField label="Filial" htmlFor="branch_id" span={3} error={errors.branch_id}>
-                                    <EntityRelationField
-                                        relationKey="branch"
-                                        value={data.branch_id ?? ''}
-                                        onChange={(value) => {
-                                            const nextBranchId = value || '';
-                                            const nextWarehouses = nextBranchId
-                                                ? warehouses.filter((entry) => String(entry.branch_id) === String(nextBranchId))
-                                                : warehouses;
-                                            const nextWarehouse = nextWarehouses.find(
-                                                (entry) => String(entry.id) === String(data.warehouse_id),
-                                            ) ?? nextWarehouses[0];
-                                            setData({
-                                                branch_id: nextBranchId,
-                                                warehouse_id: nextWarehouse?.id ?? '',
-                                            });
-                                        }}
-                                        options={branches}
-                                        hasError={Boolean(errors.branch_id)}
-                                    />
-                                </FormField>
-                            )}
-                            {warehouses.length > 0 && (
-                                <FormField label="Depósito" htmlFor="warehouse_id" span={3} error={errors.warehouse_id}>
-                                    <EntityRelationField
-                                        relationKey="warehouse"
-                                        value={data.warehouse_id ?? ''}
-                                        onChange={(value) => setData('warehouse_id', value || '')}
-                                        options={filteredWarehouses}
-                                        allowEmpty
-                                        hasError={Boolean(errors.warehouse_id)}
-                                    />
-                                </FormField>
-                            )}
-                            <FormField label="Situação" htmlFor="initial_status" span={2} required error={errors.initial_status}>
-                                <DropdownSelect
-                                    id="initial_status"
-                                    value={data.initial_status}
-                                    onChange={(value) => setData('initial_status', value)}
-                                    options={statusOptions}
-                                    disabled={isEditing}
-                                    hasError={Boolean(errors.initial_status)}
-                                />
-                            </FormField>
-                            <FormField label="Vendedor" htmlFor="salesperson_id" span={2} error={errors.salesperson_id}>
-                                <PersonPicker
-                                    value={data.salesperson_id}
-                                    onChange={(value) => setData('salesperson_id', value || '')}
-                                    options={representatives}
-                                    allowEmpty
-                                    placeholder="Selecionar vendedor"
-                                />
-                            </FormField>
-                            {activePriceTables.length > 0 && (
-                                <FormField label="Tabela de preço" htmlFor="price_table_id" span={4} error={errors.price_table_id}>
-                                    <EntityRelationField
-                                        relationKey="priceTable"
-                                        value={data.price_table_id ?? ''}
-                                        onChange={handlePriceTableChange}
-                                        options={activePriceTables}
-                                        allowEmpty
-                                        hasError={Boolean(errors.price_table_id)}
-                                    />
-                                </FormField>
-                            )}
-                        </FormGrid>
-                    </FormSection>
+            <FormContextBar
+                items={[
+                    {
+                        key: 'branch_id',
+                        id: 'branch_id',
+                        label: 'Filial',
+                        icon: 'building',
+                        relationKey: 'branch',
+                        value: data.branch_id ?? '',
+                        options: branches,
+                        onChange: handleBranchChange,
+                        error: errors.branch_id,
+                        hidden: !hasChoice(branches),
+                    },
+                    {
+                        key: 'warehouse_id',
+                        id: 'warehouse_id',
+                        label: 'Depósito',
+                        icon: 'warehouse',
+                        relationKey: 'warehouse',
+                        value: data.warehouse_id ?? '',
+                        options: filteredWarehouses,
+                        onChange: handleWarehouseChange,
+                        allowEmpty: true,
+                        error: errors.warehouse_id,
+                        hidden: !hasChoice(filteredWarehouses),
+                    },
+                    {
+                        key: 'price_table_id',
+                        id: 'price_table_id',
+                        label: 'Tabela',
+                        icon: 'tags',
+                        relationKey: 'priceTable',
+                        value: data.price_table_id ?? '',
+                        options: priceTableOptions,
+                        onChange: handlePriceTableChange,
+                        allowEmpty: true,
+                        emptyLabel: 'Preço do cadastro',
+                        hint: 'Trocar a tabela recalcula o preço dos produtos.',
+                        notice: currentPriceTableNotice,
+                        error: errors.price_table_id,
+                        hidden: !hasChoice(priceTableOptions) && !currentPriceTableNotice,
+                    },
+                ]}
+            />
 
-                    <FormSection
-                        title="Período"
-                        icon="calendar"
-                        dataTourSection="datas"
-                        description="Datas de emissão e vigência do contrato."
-                        collapsible={false}
-                    >
-                        <FormGrid>
-                            <FormField label="Emissão" htmlFor="issue_date" span={3} error={errors.issue_date}>
-                                <TextInput
-                                    id="issue_date"
-                                    type="date"
-                                    value={data.issue_date}
-                                    onChange={(e) => setData('issue_date', e.target.value)}
-                                />
-                            </FormField>
-                            <FormField label="Início" htmlFor="start_date" span={3} required error={errors.start_date}>
-                                <TextInput
-                                    id="start_date"
-                                    type="date"
-                                    value={data.start_date}
-                                    onChange={(e) => setData('start_date', e.target.value)}
-                                />
-                            </FormField>
-                            <FormField label="Fim" htmlFor="end_date" span={3} error={errors.end_date}>
-                                <TextInput
-                                    id="end_date"
-                                    type="date"
-                                    value={data.end_date ?? ''}
-                                    onChange={(e) => setData('end_date', e.target.value)}
-                                />
-                            </FormField>
-                        </FormGrid>
-                    </FormSection>
-                </>
-            )}
+            <FormSection
+                title={isRental ? 'Locação' : 'Empréstimo'}
+                icon="file-contract"
+                dataTourSection="dados"
+                description="Para quem, quem atendeu e por quanto tempo. Faturamento, entrega e retirada vêm depois dos produtos."
+                collapsible={false}
+            >
+                <FormGrid>
+                    <FormField label="Tipo" htmlFor="operation_type" span={3} error={errors.operation_type}>
+                        <DropdownSelect
+                            id="operation_type"
+                            value={data.operation_type}
+                            onChange={(value) => setData('operation_type', value)}
+                            options={OPERATION_OPTIONS}
+                            hasError={Boolean(errors.operation_type)}
+                        />
+                    </FormField>
+                    <FormField label="Cliente" htmlFor="partner_id" span={5} required error={errors.partner_id}>
+                        <EntityRelationField
+                            relationKey="partner"
+                            id="partner_id"
+                            value={data.partner_id}
+                            onChange={(value) => setData('partner_id', value)}
+                            options={partners}
+                            searchParams={ACTIVE_PARTNERS_ONLY}
+                            allowEmpty
+                            placeholder="Buscar cliente…"
+                            hasError={Boolean(errors.partner_id)}
+                        />
+                    </FormField>
+                    <FormField label="Vendedor" htmlFor="salesperson_id" span={4} error={errors.salesperson_id}>
+                        <PersonPicker
+                            value={data.salesperson_id}
+                            onChange={(value) => setData('salesperson_id', value || '')}
+                            options={representatives}
+                            allowEmpty
+                            placeholder="Selecionar vendedor"
+                        />
+                    </FormField>
+                    <FormField label="Início" htmlFor="start_date" span={3} required error={errors.start_date}>
+                        <TextInput
+                            id="start_date"
+                            type="date"
+                            value={data.start_date}
+                            onChange={(e) => {
+                                const value = e.target.value;
+                                setData((current) => (isEditing
+                                    ? { ...current, start_date: value }
+                                    : { ...current, start_date: value, issue_date: value }));
+                            }}
+                        />
+                    </FormField>
+                    <FormField label="Fim" htmlFor="end_date" span={3} error={errors.end_date}>
+                        <TextInput
+                            id="end_date"
+                            type="date"
+                            value={data.end_date ?? ''}
+                            onChange={(e) => setData('end_date', e.target.value)}
+                        />
+                    </FormField>
+                </FormGrid>
+            </FormSection>
 
             <FormSection title="Produtos" icon="boxes-stacked" dataTourSection="itens" collapsible={false}>
                 <div className="space-y-3">
@@ -925,6 +971,7 @@ export function RentalQuickForm({
                                                     commercialIntent: 'rental',
                                                     startDate: data.start_date,
                                                     endDate: data.end_date,
+                                                    referenceDate: data.start_date,
                                                     fallbackPrice: product?.sale_price ?? item.unit_price,
                                                 }),
                                             });
@@ -962,15 +1009,18 @@ export function RentalQuickForm({
                                     </p>
                                 </FormField>
                             </FormGrid>
-                            {item.product_id && availabilityLabel(item.product_id) ? (
-                                <p className={`mt-2 text-xs ${
-                                    availabilityLabel(item.product_id)?.includes('Indisponível')
-                                        ? 'text-rose-600 dark:text-rose-400'
-                                        : availabilityLabel(item.product_id)?.includes('risco')
-                                            ? 'text-amber-600 dark:text-amber-400'
-                                            : 'text-emerald-700 dark:text-emerald-300'
-                                }`}>
-                                    {availabilityLabel(item.product_id)}
+                            {item.product_id && availabilityStatus(item.product_id) ? (
+                                <p
+                                    role={availabilityStatus(item.product_id).tone === 'danger' ? 'alert' : undefined}
+                                    className={`mt-2 text-xs ${
+                                        availabilityStatus(item.product_id).tone === 'danger'
+                                            ? 'font-medium text-rose-600 dark:text-rose-400'
+                                            : availabilityStatus(item.product_id).tone === 'warning'
+                                                ? 'text-amber-600 dark:text-amber-400'
+                                                : 'text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                >
+                                    {availabilityStatus(item.product_id).text}
                                 </p>
                             ) : null}
                             {assetSelectionEnabled ? (
@@ -999,92 +1049,16 @@ export function RentalQuickForm({
                 </div>
             </FormSection>
 
-            {showEssentialCreate ? (
-                <FormAdvancedSection description="Opcionais e padrões da empresa (tipo, situação, filial, vendedor) — só altere se precisar.">
-                    <FormGrid>
-                        <FormField label="Tipo" htmlFor="operation_type" span={2} error={errors.operation_type}>
-                            <DropdownSelect
-                                id="operation_type"
-                                value={data.operation_type}
-                                onChange={(value) => setData('operation_type', value)}
-                                options={OPERATION_OPTIONS}
-                                hasError={Boolean(errors.operation_type)}
-                            />
-                        </FormField>
-                        {branches.length > 1 && (
-                            <FormField label="Filial" htmlFor="branch_id" span={3} error={errors.branch_id}>
-                                <EntityRelationField
-                                    relationKey="branch"
-                                    value={data.branch_id ?? ''}
-                                    onChange={(value) => {
-                                        const nextBranchId = value || '';
-                                        const nextWarehouses = nextBranchId
-                                            ? warehouses.filter((entry) => String(entry.branch_id) === String(nextBranchId))
-                                            : warehouses;
-                                        const nextWarehouse = nextWarehouses.find(
-                                            (entry) => String(entry.id) === String(data.warehouse_id),
-                                        ) ?? nextWarehouses[0];
-                                        setData({
-                                            branch_id: nextBranchId,
-                                            warehouse_id: nextWarehouse?.id ?? '',
-                                        });
-                                    }}
-                                    options={branches}
-                                    hasError={Boolean(errors.branch_id)}
-                                />
-                            </FormField>
-                        )}
-                        {warehouses.length > 1 && (
-                            <FormField label="Depósito" htmlFor="warehouse_id" span={3} error={errors.warehouse_id}>
-                                <EntityRelationField
-                                    relationKey="warehouse"
-                                    value={data.warehouse_id ?? ''}
-                                    onChange={(value) => setData('warehouse_id', value || '')}
-                                    options={filteredWarehouses}
-                                    allowEmpty
-                                    hasError={Boolean(errors.warehouse_id)}
-                                />
-                            </FormField>
-                        )}
-                        <FormField label="Vendedor" htmlFor="salesperson_id" span={3} error={errors.salesperson_id}>
-                            <PersonPicker
-                                value={data.salesperson_id}
-                                onChange={(value) => setData('salesperson_id', value || '')}
-                                options={representatives}
-                                allowEmpty
-                                placeholder="Selecionar vendedor"
-                            />
-                        </FormField>
-                        {activePriceTables.length > 1 && (
-                            <FormField label="Tabela de preço" htmlFor="price_table_id" span={4} error={errors.price_table_id}>
-                                <EntityRelationField
-                                    relationKey="priceTable"
-                                    value={data.price_table_id ?? ''}
-                                    onChange={handlePriceTableChange}
-                                    options={activePriceTables}
-                                    allowEmpty
-                                    hasError={Boolean(errors.price_table_id)}
-                                />
-                            </FormField>
-                        )}
-                        <FormField label="Emissão" htmlFor="issue_date" span={3} error={errors.issue_date}>
-                            <TextInput
-                                id="issue_date"
-                                type="date"
-                                value={data.issue_date}
-                                onChange={(e) => setData('issue_date', e.target.value)}
-                            />
-                        </FormField>
-                    </FormGrid>
-                </FormAdvancedSection>
-            ) : null}
 
             {isRental ? (
-                <FormSection
+                <FormDetailSection
                     title="Faturamento"
                     icon="file-invoice-dollar"
                     dataTourSection="financeiro"
-                    description={(() => {
+                    persistKey="rental:billing"
+                    errors={errors}
+                    fields={['billing_next_due_date', 'invoice_generate_days_before', 'billing_frequency', 'billing_repeat_mode', 'billing_repeat_until', 'billing_repeat_count', 'payment_method_id', 'cost_center_id', 'chart_of_account_id']}
+                    summary={(() => {
                         const method = paymentMethods.find((entry) => String(entry.id) === String(data.payment_method_id));
                         const freq = BILLING_FREQUENCY_OPTIONS.find((entry) => entry.value === data.billing_frequency);
                         const days = INVOICE_DAYS_BEFORE_OPTIONS.find(
@@ -1098,8 +1072,7 @@ export function RentalQuickForm({
                             days?.label?.toLowerCase() ?? null,
                         ].filter(Boolean).join(' · ');
                     })()}
-                    defaultOpen={false}
-                >
+                    >
                     <FormGrid>
                         <FormField
                             label="Próximo vencimento"
@@ -1216,16 +1189,18 @@ export function RentalQuickForm({
                             />
                         </FormField>
                     </FormGrid>
-                </FormSection>
+                </FormDetailSection>
             ) : null}
 
             {isRental ? (
-                <FormSection
+                <FormDetailSection
                     title="Condições contratuais"
                     icon="scale-balanced"
-                    description={contractTermsSummary(data)}
-                    defaultOpen={false}
-                >
+                    persistKey="rental:terms"
+                    errors={errors}
+                    fields={['adjustment_index', 'adjustment_percent', 'adjustment_frequency_months', 'adjustment_base_date', 'late_return_daily_fee']}
+                    summary={contractTermsSummary(data)}
+                    >
                     <FormGrid>
                         <FormField label="Reajuste" htmlFor="adjustment_index" span={3} error={errors.adjustment_index}>
                             <DropdownSelect
@@ -1311,10 +1286,22 @@ export function RentalQuickForm({
                             />
                         </FormField>
                     </FormGrid>
-                </FormSection>
+                </FormDetailSection>
             ) : null}
 
-            <FormSection title="Entrega" icon="truck" dataTourSection="entrega" defaultOpen={false}>
+            <FormDetailSection
+                title="Entrega"
+                icon="truck"
+                dataTourSection="entrega"
+                persistKey="rental:delivery"
+                errors={errors}
+                fields={['delivery_scheduled_date', 'delivery_scheduled_time', 'delivery_address_detail']}
+                summary={[
+                    data.delivery_scheduled_date ? formatDate(data.delivery_scheduled_date) + (data.delivery_scheduled_time ? ` ${data.delivery_scheduled_time}` : '') : null,
+                    [data.delivery_address_detail?.street, data.delivery_address_detail?.city].filter(Boolean).join(', '),
+                ]}
+                emptySummary="Sem agendamento"
+            >
                 <FormGrid>
                     <FormField label="Data" htmlFor="delivery_scheduled_date" span={3} error={errors.delivery_scheduled_date}>
                         <TextInput
@@ -1341,9 +1328,20 @@ export function RentalQuickForm({
                         errors={errors}
                     />
                 </div>
-            </FormSection>
+            </FormDetailSection>
 
-            <FormSection title="Retirada" icon="dolly" defaultOpen={false}>
+            <FormDetailSection
+                title="Retirada"
+                icon="dolly"
+                persistKey="rental:pickup"
+                errors={errors}
+                fields={['pickup_scheduled_date', 'pickup_scheduled_time', 'pickup_address_detail']}
+                summary={[
+                    data.pickup_scheduled_date ? formatDate(data.pickup_scheduled_date) + (data.pickup_scheduled_time ? ` ${data.pickup_scheduled_time}` : '') : null,
+                    [data.pickup_address_detail?.street, data.pickup_address_detail?.city].filter(Boolean).join(', '),
+                ]}
+                emptySummary="Sem agendamento"
+            >
                 <FormGrid>
                     <FormField label="Data" htmlFor="pickup_scheduled_date" span={3} error={errors.pickup_scheduled_date}>
                         <TextInput
@@ -1370,9 +1368,56 @@ export function RentalQuickForm({
                         errors={errors}
                     />
                 </div>
-            </FormSection>
+            </FormDetailSection>
 
-            <FormSection title="Observações" icon="comment" dataTourSection="observacoes" defaultOpen={false}>
+            <FormDetailSection
+                title="Situação e emissão"
+                icon="flag"
+                persistKey="rental:status"
+                errors={errors}
+                fields={['initial_status', 'issue_date']}
+                summary={[
+                    statusOptions.find((option) => String(option.value) === String(data.initial_status))?.label,
+                    data.issue_date ? { label: 'Emissão', value: formatDate(data.issue_date) } : null,
+                ]}
+            >
+                <FormGrid>
+                    <FormField
+                        label="Situação inicial"
+                        htmlFor="initial_status"
+                        span={4}
+                        hint={isEditing ? 'A situação muda pelas ações do contrato.' : undefined}
+                        error={errors.initial_status}
+                    >
+                        <DropdownSelect
+                            id="initial_status"
+                            value={data.initial_status}
+                            onChange={(value) => setData('initial_status', value)}
+                            options={statusOptions}
+                            disabled={isEditing}
+                            hasError={Boolean(errors.initial_status)}
+                        />
+                    </FormField>
+                    <FormField label="Emissão" htmlFor="issue_date" span={4} error={errors.issue_date}>
+                        <TextInput
+                            id="issue_date"
+                            type="date"
+                            value={data.issue_date}
+                            onChange={(e) => setData('issue_date', e.target.value)}
+                        />
+                    </FormField>
+                </FormGrid>
+            </FormDetailSection>
+
+            <FormDetailSection
+                title="Observações"
+                icon="comment"
+                dataTourSection="observacoes"
+                persistKey="rental:notes"
+                errors={errors}
+                fields={['notes']}
+                summary={data.notes ? 'Para o cliente' : []}
+            >
                 <FormField label="Visíveis ao cliente" htmlFor="notes" span={12} error={errors.notes}>
                     <textarea
                         id="notes"
@@ -1382,7 +1427,7 @@ export function RentalQuickForm({
                         onChange={(e) => setData('notes', e.target.value)}
                     />
                 </FormField>
-            </FormSection>
+            </FormDetailSection>
 
             <FormSection title="Total do contrato" icon="calculator" collapsible={false}>
                 <FormGrid>

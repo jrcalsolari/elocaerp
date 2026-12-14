@@ -172,6 +172,7 @@ class RentalOperationalStatusService
         }
 
         $rental->update(['status' => $status]);
+        app(OperationalCommitmentService::class)->syncWithOrigin($rental);
 
         return $rental->fresh();
     }

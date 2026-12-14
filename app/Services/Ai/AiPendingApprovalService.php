@@ -15,6 +15,7 @@ use App\Ai\Support\OperationNaturePayloadValidator;
 use App\Ai\Support\PartnerPayloadValidator;
 use App\Ai\Support\PriceTablePayloadValidator;
 use App\Ai\Support\ProductPayloadValidator;
+use App\Ai\Support\ScreenActions\ScreenActionApprovalPreview;
 use App\Ai\Support\ScreenApprovalExecutor;
 use App\Ai\Support\ServiceActivityPayloadValidator;
 use App\Ai\Support\ServicePayloadValidator;
@@ -80,6 +81,16 @@ class AiPendingApprovalService
                 $approval['agent_key'] = $agentKey ?? $approval['agent_key'] ?? $context?->screenAgentKey();
                 $tool = (string) ($approval['tool'] ?? '');
                 $arguments = is_array($approval['arguments'] ?? null) ? $approval['arguments'] : [];
+
+                $screenAction = app(ScreenActionApprovalPreview::class);
+
+                if ($screenAction->handles($tool)) {
+                    return [
+                        ...$approval,
+                        'preview' => $screenAction->rows($arguments, $context),
+                        ...$screenAction->meta($arguments, $context),
+                    ];
+                }
 
                 return [
                     ...$approval,

@@ -7,9 +7,11 @@ use App\Ai\Tools\Concerns\AuthorizesErpTool;
 use App\Ai\Tools\Concerns\ConfirmsBeforeMutating;
 use App\Http\Requests\Settings\UpdateStatusDefinitionRequest;
 use App\Models\StatusDefinition;
+use App\Services\Status\StatusDefinitionService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Contracts\Approvable;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
@@ -48,49 +50,42 @@ class UpdateStatusDefinitionTool implements Approvable, Tool
 
         $payload = [];
 
-        if ($request->has('label') && (string) $request->string('label') !== '') {
-            $payload['label'] = trim((string) $request->string('label'));
+        foreach (['label', 'color', 'icon', 'description', 'base_status'] as $field) {
+            if ($request->has($field)) {
+                $payload[$field] = trim((string) $request->string($field)) ?: null;
+            }
         }
 
-        if ($request->has('color')) {
-            $payload['color'] = trim((string) $request->string('color')) ?: null;
-        }
-
-        foreach (['is_default', 'is_active', 'affects_stock', 'affects_financial', 'blocks_editing', 'show_in_listing'] as $flag) {
+        foreach (['is_initial', 'is_active', 'blocks_editing', 'show_in_listing'] as $flag) {
             if ($request->has($flag)) {
                 $payload[$flag] = $request->boolean($flag);
             }
         }
 
-        if ($request->has('sort_order')) {
-            $payload['sort_order'] = (int) $request->integer('sort_order');
+        if (is_array($request['behaviors'] ?? null)) {
+            $payload['behaviors'] = array_merge((array) ($status->behaviors ?? []), $request['behaviors']);
         }
 
         if ($payload === []) {
             return $this->json(['error' => 'Nenhum campo para atualizar.']);
         }
 
-        $formRequest = new UpdateStatusDefinitionRequest;
-        $rules = collect($formRequest->rules())
-            ->map(fn (array|string $rule) => is_array($rule) ? array_merge(['sometimes'], $rule) : ['sometimes', $rule])
-            ->all();
+        $payload['label'] ??= $status->label;
 
-        $validator = Validator::make($payload, $rules, $formRequest->messages());
+        $formRequest = UpdateStatusDefinitionRequest::create('/', 'PUT', $payload);
+        $formRequest->definition = $status;
+        $formRequest->prepareForValidationPublic();
+        $validator = Validator::make($formRequest->all(), $formRequest->rules(), $formRequest->messages());
 
         if ($validator->fails()) {
             return $this->json(['error' => 'Validação falhou.', 'details' => $validator->errors()->all()]);
         }
 
-        $validated = $validator->validated();
-
-        if ($validated['is_default'] ?? false) {
-            StatusDefinition::query()
-                ->where('entity_type', $status->entity_type)
-                ->where('id', '!=', $status->id)
-                ->update(['is_default' => false]);
+        try {
+            $status = app(StatusDefinitionService::class)->update($status, $validator->validated());
+        } catch (ValidationException $exception) {
+            return $this->json(['error' => 'Validação falhou.', 'details' => collect($exception->errors())->flatten()->all()]);
         }
-
-        $status->update($validated);
 
         return $this->json([
             'success' => true,
@@ -111,14 +106,13 @@ class UpdateStatusDefinitionTool implements Approvable, Tool
             'entity_type' => $schema->string()->description('Módulo para localizar por key'),
             'key' => $schema->string()->description('Chave para localizar'),
             'label' => $schema->string(),
-            'color' => $schema->string(),
-            'is_default' => $schema->boolean(),
+            'description' => $schema->string(),
+            'color' => $schema->string()->description('Hex (#rrggbb) ou token de cor'),
+            'icon' => $schema->string(),
+            'base_status' => $schema->string()->description('Novo estado base (só situações criadas pelo usuário e sem registros, ou pendentes de revisão)'),
+            'is_initial' => $schema->boolean(),
             'is_active' => $schema->boolean(),
-            'affects_stock' => $schema->boolean(),
-            'affects_financial' => $schema->boolean(),
-            'blocks_editing' => $schema->boolean(),
-            'show_in_listing' => $schema->boolean(),
-            'sort_order' => $schema->integer(),
+            'behaviors' => $schema->object()->description('Comportamentos a alterar (chave => valor), conforme o schema do módulo'),
         ];
     }
 

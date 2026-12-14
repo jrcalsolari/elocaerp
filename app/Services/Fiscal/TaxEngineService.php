@@ -348,7 +348,10 @@ class TaxEngineService
         );
 
         if ($hasOwnRental) {
-            $pisMode = (string) ($branch?->rental_pis_mode ?? 'non_cumulative');
+            // Não cumulativo só existe no Lucro Real (Leis 10.637/02 e 10.833/03); nos demais regimes a escolha da filial não se aplica.
+            $pisMode = TaxRegime::fromBranch($branch?->tax_regime)->isNonCumulative()
+                ? (string) ($branch?->rental_pis_mode ?? 'non_cumulative')
+                : 'cumulative';
             if ($pisMode === 'cumulative') {
                 return [
                     'pis' => FiscalRates::PIS_CUMULATIVE,

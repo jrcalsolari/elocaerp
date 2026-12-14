@@ -177,6 +177,7 @@ class EquipmentCatalogController extends Controller
             'record' => $asset,
             'product' => $asset->product->only(['id', 'name', 'sku', 'control_mode', 'rental_enabled', 'sale_enabled']),
             'transitions' => $stateMachine->availableTransitions($asset),
+            'saleReversal' => app(AssetService::class)->mistakenSaleReversal($asset),
             'hasLedgerHistory' => $ledger->hasLedgerHistory($asset),
             'canTransfer' => ($asset->status ?? 'available') === 'available',
             'warehouses' => $lookups['warehouses'],

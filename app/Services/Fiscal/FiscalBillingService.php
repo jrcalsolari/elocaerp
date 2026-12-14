@@ -8,6 +8,7 @@ use App\Models\BillingCycle;
 use App\Models\CommercialDocument;
 use App\Models\FiscalDocument;
 use App\Models\Partner;
+use App\Services\Organization\DocumentSequenceService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -17,6 +18,7 @@ class FiscalBillingService
         private readonly TaxEngineService $taxEngine,
         private readonly FiscalParametrizationGate $gate,
         private readonly FiscalDocumentBuilderService $builder,
+        private readonly DocumentSequenceService $documentSequences,
     ) {}
 
     /**
@@ -63,9 +65,14 @@ class FiscalBillingService
         ];
     }
 
+    /**
+     * @param  FiscalDocument|null  $reuse  rascunho da mesma origem a refazer com o conteúdo atual do documento
+     *                                      (cliente, itens, totais), mantendo id, número e série (QA2-COM-057)
+     */
     public function createFromDocument(
         CommercialDocument $document,
         ?FiscalDocumentType $forcedType = null,
+        ?FiscalDocument $reuse = null,
     ): FiscalDocument {
         $document->loadMissing(['items.product.serviceActivity', 'items.product.ncm', 'items.product.category']);
         $partner = $this->resolvePartner($document);
@@ -92,8 +99,7 @@ class FiscalBillingService
             default => FiscalDocumentType::Nfse,
         };
 
-        $billingDoc = FiscalDocument::query()->create([
-            'uuid' => (string) Str::uuid(),
+        $attributes = [
             'type' => $type,
             'status' => 'draft',
             'commercial_document_id' => $document->id,
@@ -109,7 +115,14 @@ class FiscalBillingService
             'total' => $taxResult['gross_amount'],
             'tax_snapshot' => $taxResult,
             'withholdings' => $taxResult['withholdings'],
-        ]);
+        ];
+
+        if ($reuse !== null) {
+            $reuse->update($attributes);
+            $billingDoc = $reuse->fresh();
+        } else {
+            $billingDoc = FiscalDocument::query()->create(['uuid' => (string) Str::uuid(), ...$attributes]);
+        }
 
         return $this->builder->enrichFiscalPayload($billingDoc, $taxResult, $type->value);
     }
@@ -196,7 +209,7 @@ class FiscalBillingService
             'uuid' => (string) Str::uuid(),
             'type' => FiscalDocumentType::RentalInvoice,
             'status' => 'issued',
-            'number' => 'FAT-'.str_pad((string) $cycle->cycle_number, 4, '0', STR_PAD_LEFT),
+            'number' => $this->documentSequences->allocate(FiscalDocumentType::RentalInvoice->value, $branch?->id),
             'commercial_document_id' => $cycle->commercial_document_id,
             'billing_cycle_id' => $cycle->id,
             'partner_id' => $partner?->id,

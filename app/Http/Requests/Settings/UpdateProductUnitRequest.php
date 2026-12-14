@@ -30,6 +30,7 @@ class UpdateProductUnitRequest extends FormRequest
                 Rule::unique('product_units', 'code')->ignore($productUnit),
             ],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'fractional_quantity' => ['boolean'],
             'active' => ['boolean'],
         ];
     }

@@ -2,7 +2,8 @@ import { useConfirm } from '@/Components/ConfirmDialog';
 import { toCalendarDateInput } from '@/utils/datetime';
 import EntityRelationField from '@/Components/Form/EntityRelationField';
 import FormActions from '@/Components/Form/FormActions';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import { textareaClasses } from '@/config/formClasses';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
@@ -332,19 +333,6 @@ export function RentalReturnCreateForm({
                         )}
                     </FormSection>
 
-                    <FormAdvancedSection description="Observações da devolução.">
-                        <FormGrid>
-                            <FormField label="Observações" htmlFor="notes" span={12}>
-                                <textarea
-                                    value={data.notes}
-                                    onChange={(e) => setData('notes', e.target.value)}
-                                    rows={2}
-                                    className="block w-full rounded-md border-gray-300 text-sm dark:border-gray-600 dark:bg-gray-800"
-                                />
-                            </FormField>
-                        </FormGrid>
-                    </FormAdvancedSection>
-
                     <div data-tour-section="itens" className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
                         <div className="border-b border-gray-100 px-4 py-3 dark:border-gray-800">
                             <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Itens devolvidos</h2>
@@ -418,6 +406,25 @@ export function RentalReturnCreateForm({
                             }}
                         </PagedOperationalItems>
                     </div>
+
+                    <FormDetailSection
+                        title="Observações"
+                        icon="comment"
+                        persistKey="rental-return:notes"
+                        errors={errors}
+                        fields={['notes']}
+                        summary={data.notes ? 'Com observações' : []}
+                    >
+                        <FormField label="Observações" htmlFor="notes" span={12} error={errors.notes}>
+                            <textarea
+                                id="notes"
+                                value={data.notes}
+                                onChange={(e) => setData('notes', e.target.value)}
+                                rows={2}
+                                className={textareaClasses}
+                            />
+                        </FormField>
+                    </FormDetailSection>
                 </div>
 
                 <div className="hidden lg:block">

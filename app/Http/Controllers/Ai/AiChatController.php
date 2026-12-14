@@ -7,6 +7,8 @@ use App\Ai\Capabilities\Contracts\ProvidesCapabilityOptions;
 use App\Ai\Capabilities\CopilotCapabilityRegistry;
 use App\Ai\Support\AiAssistantContext;
 use App\Ai\Support\ScreenAgentRegistry;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\RunCopilotCapabilityRequest;
 use App\Jobs\Ai\ProcessAiChatTurnJob;
@@ -261,7 +263,10 @@ class AiChatController extends Controller
         $path = $request->file('audio')->store('ai-transcriptions', $disk);
 
         try {
-            $transcript = Transcription::fromStorage($path, $disk)->generate();
+            $transcript = AiUsageContext::scope(
+                ['source' => AiUsageSource::Transcription, 'screen_key' => (string) $request->input('route', '') ?: null],
+                fn () => Transcription::fromStorage($path, $disk)->generate(),
+            );
         } catch (\Throwable $exception) {
             return response()->json(['message' => 'Não foi possível transcrever o áudio.'], 422);
         } finally {

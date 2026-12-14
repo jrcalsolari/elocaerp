@@ -121,6 +121,8 @@ export default function Index({ branches, filters, tqlSchema, fieldLabels, modal
                         record={props?.record}
                         attendance={props?.attendance}
                         certificateInfo={props?.certificateInfo}
+                        cscInfo={props?.cscInfo}
+                        nfceEmissionInfo={props?.nfceEmissionInfo}
                         onCancel={onClose}
                         onSuccess={onClose}
                     />

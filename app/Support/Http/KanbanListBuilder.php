@@ -4,10 +4,13 @@ namespace App\Support\Http;
 
 use App\Enums\EntityType;
 use App\Models\StatusDefinition;
+use App\Support\Status\StatusBehaviorResolver;
+use App\Support\Status\StatusCatalogRepository;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 
 final class KanbanListBuilder
@@ -45,23 +48,25 @@ final class KanbanListBuilder
     }
 
     /**
-     * @return list<array{key: string, label: string, color: string, terminal: bool}>
+     * @return list<array{key: string, label: string, color: string, terminal: bool, situation_id: string|null, entity_type: string|null, icon: string|null}>
      */
     public static function statusesFor(EntityType|string $entityType): array
     {
         $type = $entityType instanceof EntityType ? $entityType->value : $entityType;
 
-        return StatusDefinition::query()
-            ->where('entity_type', $type)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->get()
-            ->filter(fn (StatusDefinition $status) => $status->show_in_listing ?? true)
+        $resolver = app(StatusBehaviorResolver::class);
+
+        return app(StatusCatalogRepository::class)->forEntity($type)
+            ->filter(fn (StatusDefinition $status) => $resolver->showInListing($type, $status->key)
+                && $status->behaviorValue('show_in_kanban') !== false)
             ->map(fn (StatusDefinition $status) => self::normalizeStatus([
+                'id' => (string) $status->getKey(),
+                'entity_type' => $type,
                 'key' => $status->key,
                 'label' => $status->label,
                 'color' => $status->color,
-                'terminal' => (bool) $status->blocks_editing,
+                'icon' => $status->icon,
+                'terminal' => (bool) $status->resolvedCategory()?->isTerminal() || $resolver->blocksEditing($type, $status->key),
             ]))
             ->values()
             ->all();
@@ -87,6 +92,7 @@ final class KanbanListBuilder
         self::assertSafeIdentifier($table);
 
         $qualifiedStatus = "{$table}.{$statusColumn}";
+        $bySituation = $statusColumn === 'status' && Schema::hasColumn($table, 'status_definition_id');
         $columns = [];
         $more = $request->input('kanban_more', []);
         $more = is_array($more) ? $more : [];
@@ -94,7 +100,11 @@ final class KanbanListBuilder
         foreach ($statuses as $status) {
             $definition = self::normalizeStatus($status);
             $key = $definition['key'];
-            $columnQuery = (clone $query)->where($qualifiedStatus, $key);
+            $columnQuery = $bySituation && $definition['situation_id'] !== null
+                ? (clone $query)->where(fn (Builder $situation) => $situation
+                    ->where("{$table}.status_definition_id", $definition['situation_id'])
+                    ->orWhere(fn (Builder $legacy) => $legacy->whereNull("{$table}.status_definition_id")->where($qualifiedStatus, $key)))
+                : (clone $query)->where($qualifiedStatus, $key);
             $count = (int) (clone $columnQuery)->reorder()->count();
             $limit = self::resolveColumnLimit($more, $key, $defaultLimit);
 
@@ -111,6 +121,9 @@ final class KanbanListBuilder
                 'label' => $definition['label'],
                 'color' => $definition['color'],
                 'terminal' => $definition['terminal'],
+                'situation_id' => $definition['situation_id'],
+                'entity_type' => $definition['entity_type'],
+                'icon' => $definition['icon'],
                 'count' => $count,
                 'sums' => $sums,
                 'items' => $items,
@@ -181,7 +194,7 @@ final class KanbanListBuilder
 
     /**
      * @param  array<string, mixed>  $status
-     * @return array{key: string, label: string, color: string, terminal: bool}
+     * @return array{key: string, label: string, color: string, terminal: bool, situation_id: string|null, entity_type: string|null, icon: string|null}
      */
     public static function normalizeStatus(array $status): array
     {
@@ -200,6 +213,11 @@ final class KanbanListBuilder
             'label' => (string) ($status['label'] ?? $status['name'] ?? $key),
             'color' => (string) ($status['color'] ?? 'gray'),
             'terminal' => $terminal,
+            'situation_id' => isset($status['situation_id'])
+                ? (string) $status['situation_id']
+                : (isset($status['id']) && $status['id'] !== $key ? (string) $status['id'] : null),
+            'entity_type' => isset($status['entity_type']) ? (string) $status['entity_type'] : null,
+            'icon' => isset($status['icon']) ? (string) $status['icon'] : null,
         ];
     }
 

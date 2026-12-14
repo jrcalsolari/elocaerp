@@ -19,6 +19,7 @@ use App\Services\Tql\SimpleFieldQlService;
 use App\Support\Authorization\FinancialTitlePermissions;
 use App\Support\Export\CatalogListExportPresenter;
 use App\Support\Financial\SettlementFormDefaults;
+use App\Support\Http\FinancialSettlementListSearch;
 use App\Support\Http\ListMoneySummary;
 use App\Support\Http\ListQuery;
 use App\Support\Http\TqlListProps;
@@ -65,8 +66,8 @@ class SettlementController extends Controller
             $tql,
             $fields,
             FinancialSettlementTqlFields::labels(),
-            ['notes'],
         );
+        FinancialSettlementListSearch::apply($query, $request);
 
         $summary = $this->summaryService->summarize(clone $query);
         $summary['trends'] = $this->summaryService->trends(clone $query);
@@ -146,7 +147,8 @@ class SettlementController extends Controller
         try {
             $this->settlementService->reverse($financialSettlement, $request->validated('reason'));
         } catch (\InvalidArgumentException $e) {
-            return back()->withErrors(['reverse' => $e->getMessage()]);
+            // QA2-FIN-006: a recusa aparece como aviso na tela, além do erro no campo.
+            return back()->with('error', $e->getMessage())->withErrors(['reverse' => $e->getMessage()]);
         }
 
         return back()->with('success', 'Baixa estornada.');
@@ -166,24 +168,39 @@ class SettlementController extends Controller
         $titles->each(fn (FinancialTitle $title) => $this->authorize('settle', $title));
 
         try {
-            foreach ($titles as $title) {
-                foreach ($title->settlements as $settlement) {
-                    $this->settlementService->reverse($settlement, $reason);
-                }
-            }
+            $result = $this->settlementService->reverseTitlesSettlements($titles, $reason);
         } catch (\InvalidArgumentException $e) {
-            return back()->withErrors(['reverse' => $e->getMessage()]);
+            return back()->with('error', $e->getMessage())->withErrors(['reverse' => $e->getMessage()]);
         }
 
-        $types = $titles->pluck('type')->unique();
+        // QA2-X-022: a mensagem diz quantas baixas foram estornadas e quantos títulos ficaram de fora.
+        $selected = count(array_unique($data['ids']));
+        $skipped = max(0, $selected - $result['titles_reversed']);
 
-        $message = match (true) {
-            $types->count() === 1 && $types->first() === FinancialTitleType::Payable => 'Pagamentos estornados.',
-            $types->count() === 1 && $types->first() === FinancialTitleType::Receivable => 'Recebimentos estornados.',
-            default => 'Baixas estornadas.',
+        if ($result['reversed'] === 0) {
+            $message = $selected === 1
+                ? 'Nenhuma baixa para estornar: o título selecionado não tem baixa ativa.'
+                : 'Nenhuma baixa para estornar: os títulos selecionados não têm baixa ativa.';
+
+            return back()->with('error', $message)->withErrors(['reverse' => $message]);
+        }
+
+        $types = $titles->filter(fn (FinancialTitle $title) => $title->settlements->isNotEmpty())->pluck('type')->unique();
+        $noun = match (true) {
+            $types->count() === 1 && $types->first() === FinancialTitleType::Payable => ['pagamento estornado', 'pagamentos estornados'],
+            $types->count() === 1 && $types->first() === FinancialTitleType::Receivable => ['recebimento estornado', 'recebimentos estornados'],
+            default => ['baixa estornada', 'baixas estornadas'],
         };
 
-        return back()->with('success', $message);
+        $message = $result['reversed'].' '.($result['reversed'] === 1 ? $noun[0] : $noun[1]).'.';
+
+        if ($skipped > 0) {
+            $message .= $skipped === 1
+                ? ' 1 título sem baixa ativa foi ignorado.'
+                : " {$skipped} títulos sem baixa ativa foram ignorados.";
+        }
+
+        return back()->with('success', ucfirst($message));
     }
 
     public function export(Request $request): StreamedResponse|\Symfony\Component\HttpFoundation\Response

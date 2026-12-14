@@ -25,7 +25,8 @@ export default function Create({
     sequencePreview = '',
 }) {
     const mainBranch = branches.find((branch) => branch.is_main) ?? branches[0];
-    const defaultWarehouse = warehouses[0];
+    // Depósito padrão vem da filial escolhida (QA2-COM-014), nunca o primeiro da lista geral.
+    const defaultWarehouse = warehouses.find((warehouse) => String(warehouse.branch_id) === String(mainBranch?.id));
     const defaultPriceTableId = defaultSalePriceTableId || resolveDefaultPriceTableId(priceTables);
 
     const defaultPaymentMethod = paymentMethods.length === 1 ? paymentMethods[0] : null;

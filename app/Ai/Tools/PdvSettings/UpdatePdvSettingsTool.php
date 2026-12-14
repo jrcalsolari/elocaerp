@@ -119,10 +119,6 @@ class UpdatePdvSettingsTool implements Approvable, Tool
             }
         }
 
-        if ($request->has('emit_nfce_mode')) {
-            $payload['emit_nfce_mode'] = (string) $request->string('emit_nfce_mode');
-        }
-
         if ($request->has('receipt_footer_text')) {
             $payload['receipt_footer_text'] = (string) $request->string('receipt_footer_text');
         }
@@ -173,7 +169,6 @@ class UpdatePdvSettingsTool implements Approvable, Tool
             'auto_post_opening_to_financial' => $schema->boolean(),
             'require_salesperson' => $schema->boolean(),
             'require_partner' => $schema->boolean(),
-            'emit_nfce_mode' => $schema->string()->description('0 ou 1'),
             'receipt_footer_text' => $schema->string(),
         ];
     }

@@ -3,8 +3,15 @@
 namespace App\Services\Financial;
 
 use App\Enums\EntityType;
+use App\Enums\StatusCapability;
+use App\Enums\StatusCategory;
 use App\Models\FinancialTitle;
 use App\Models\StatusDefinition;
+use App\Support\Status\BaseState;
+use App\Support\Status\StatusBehaviorResolver;
+use App\Support\Status\StatusCatalogRepository;
+use App\Support\Status\StatusModuleDefinition;
+use App\Support\Status\StatusModuleRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -22,11 +29,7 @@ class FinancialTitleStatusService
             return $this->definitions;
         }
 
-        $this->definitions = StatusDefinition::query()
-            ->where('entity_type', EntityType::FinancialTitle)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->get();
+        $this->definitions = app(StatusCatalogRepository::class)->forEntity(EntityType::FinancialTitle);
 
         if ($this->definitions->isEmpty()) {
             $this->definitions = collect($this->fallbackDefinitions());
@@ -37,78 +40,71 @@ class FinancialTitleStatusService
 
     public function defaultStatusKey(): string
     {
-        return $this->definitions()->firstWhere('is_default', true)?->key
-            ?? $this->definitions()->first()?->key
-            ?? 'open';
+        return $this->catalog()->initial(EntityType::FinancialTitle)?->baseKey()
+            ?? $this->module()->initialBase()->key;
     }
 
     public function settledStatusKey(): string
     {
-        return $this->definitions()->firstWhere('affects_financial', true)?->key ?? 'paid';
+        return $this->firstBaseWith(StatusCapability::SettlesFinancial) ?? 'paid';
     }
 
     public function partialStatusKey(): string
     {
-        return $this->definitions()->firstWhere('key', 'partial')?->key ?? 'partial';
+        return $this->module()->baseState('partial')?->key ?? 'partial';
     }
 
     public function cancelledStatusKey(): string
     {
-        return $this->definitions()->firstWhere('key', 'cancelled')?->key ?? 'cancelled';
+        foreach ($this->module()->baseStates() as $base) {
+            if ($base->category === StatusCategory::Cancelled) {
+                return $base->key;
+            }
+        }
+
+        return 'cancelled';
     }
 
     /**
+     * Estados base com saldo em aberto (aceitam baixa).
+     *
      * @return list<string>
      */
     public function openForSettlementKeys(): array
     {
-        return $this->definitions()
-            ->filter(fn (StatusDefinition $status) => ! $status->affects_financial && $status->key !== $this->cancelledStatusKey())
-            ->pluck('key')
-            ->values()
-            ->all();
+        return $this->baseKeysWhere(fn (BaseState $base) => $base->has(StatusCapability::CountsAsOpenBalance));
     }
 
     /**
+     * Estados base exibidos na listagem padrão.
+     *
      * @return list<string>
      */
     public function listingVisibleKeys(): array
     {
-        $keys = $this->definitions()
-            ->filter(fn (StatusDefinition $status) => $status->show_in_listing ?? true)
-            ->pluck('key')
-            ->values()
-            ->all();
+        $keys = $this->baseKeysWhere(fn (BaseState $base) => ! $base->has(StatusCapability::HiddenFromDefaultListing));
 
         return $keys !== [] ? $keys : ['open', 'partial', 'paid'];
     }
 
     public function isSettled(string $statusKey): bool
     {
-        $definition = $this->definitions()->firstWhere('key', $statusKey);
-
-        return $definition ? (bool) $definition->affects_financial : $statusKey === 'paid';
+        return $this->resolver()->hasCapability(EntityType::FinancialTitle, $statusKey, StatusCapability::SettlesFinancial);
     }
 
     public function isCancelled(string $statusKey): bool
     {
-        return $statusKey === $this->cancelledStatusKey();
+        return $this->resolver()->category(EntityType::FinancialTitle, $statusKey) === StatusCategory::Cancelled;
     }
 
     public function isOpenForSettlement(string $statusKey): bool
     {
-        return in_array($statusKey, $this->openForSettlementKeys(), true);
+        return $this->resolver()->hasCapability(EntityType::FinancialTitle, $statusKey, StatusCapability::CountsAsOpenBalance);
     }
 
     public function blocksEditing(string $statusKey): bool
     {
-        $definition = $this->definitions()->firstWhere('key', $statusKey);
-
-        if ($definition) {
-            return (bool) $definition->blocks_editing;
-        }
-
-        return in_array($statusKey, ['paid', 'cancelled'], true);
+        return $this->resolver()->blocksEditing(EntityType::FinancialTitle, $statusKey);
     }
 
     public function resolveAfterPayment(FinancialTitle $title): string
@@ -137,9 +133,23 @@ class FinancialTitleStatusService
         return $this->settledStatusKey();
     }
 
+    /**
+     * Listagem padrão: estados base visíveis, sem as situações marcadas para não aparecer na listagem.
+     */
     public function applyListingFilter(Builder $query): void
     {
-        $query->whereIn('status', $this->listingVisibleKeys());
+        $table = $query->getModel()->getTable();
+        $hiddenSituations = $this->catalog()->forEntity(EntityType::FinancialTitle, activeOnly: false)
+            ->filter(fn (StatusDefinition $status) => ! $this->resolver()->showInListing(EntityType::FinancialTitle, $status->key))
+            ->modelKeys();
+
+        $query->whereIn("{$table}.status", $this->listingVisibleKeys());
+
+        if ($hiddenSituations !== []) {
+            $query->where(fn (Builder $inner) => $inner
+                ->whereNull("{$table}.status_definition_id")
+                ->orWhereNotIn("{$table}.status_definition_id", $hiddenSituations));
+        }
     }
 
     /**
@@ -183,6 +193,39 @@ class FinancialTitleStatusService
         $values[] = ['id' => 'overdue', 'name' => 'Atrasado'];
 
         return $values;
+    }
+
+    private function module(): StatusModuleDefinition
+    {
+        return app(StatusModuleRegistry::class)->for(EntityType::FinancialTitle);
+    }
+
+    private function catalog(): StatusCatalogRepository
+    {
+        return app(StatusCatalogRepository::class);
+    }
+
+    private function resolver(): StatusBehaviorResolver
+    {
+        return app(StatusBehaviorResolver::class);
+    }
+
+    private function firstBaseWith(StatusCapability $capability): ?string
+    {
+        return $this->baseKeysWhere(fn (BaseState $base) => $base->has($capability))[0] ?? null;
+    }
+
+    /**
+     * @param  callable(BaseState): bool  $predicate
+     * @return list<string>
+     */
+    private function baseKeysWhere(callable $predicate): array
+    {
+        return collect($this->module()->baseStates())
+            ->filter($predicate)
+            ->map(fn (BaseState $base) => $base->key)
+            ->values()
+            ->all();
     }
 
     private function mapColorToTone(string $color): string

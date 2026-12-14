@@ -53,3 +53,15 @@ Schedule::command('imports:prune')
     ->hourly()
     ->name('imports-prune')
     ->withoutOverlapping(10);
+
+Schedule::command('exchange-rates:sync')
+    ->weekdays()
+    ->hourlyAt(15)
+    ->between('13:00', '20:00')
+    ->name('exchange-rates-sync')
+    ->withoutOverlapping(10);
+
+Schedule::command('ai-usage:purge-payloads')
+    ->dailyAt('03:30')
+    ->name('ai-usage-purge-payloads')
+    ->withoutOverlapping(30);

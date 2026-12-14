@@ -76,7 +76,7 @@ final class OperationalEntitySpecs
             listColumns: ['sequence', 'status', 'scheduled_at', 'sla_on_site_due_at', 'impediment_notes'],
             tqlFields: fn () => FieldVisitTqlFields::definitions(),
             rules: [
-                'Para agendar, reagendar ou mudar a situação de uma visita, oriente o usuário a usar as ações da tela ou o despacho.',
+                'Agendar, reagendar ou mudar a situação de uma visita: use as ações da tela (com confirmação).',
                 'Visitas atrasadas: scheduled_at no passado e situação ainda não concluída.',
             ],
             defaultSort: 'scheduled_at',
@@ -125,7 +125,7 @@ final class OperationalEntitySpecs
             searchColumns: ['title', 'description'],
             listColumns: ['title', 'status', 'due_at', 'resolved_at', 'visible_to_customer'],
             tqlFields: fn () => FieldPendingTqlFields::definitions(),
-            rules: ['Para resolver ou editar uma pendência, oriente o usuário a usar as ações da tela.'],
+            rules: ['Registrar, editar ou resolver uma pendência: use as ações da tela (com confirmação).'],
             defaultSort: 'id',
             scope: fn (Builder $query) => $query->with(['serviceOrder:id,number', 'asset:id,asset_tag'])->orderByDesc('created_at'),
             description: 'Pendências abertas em visitas de campo: consulta por situação, prazo, O.S. e equipamento.',
@@ -162,7 +162,7 @@ final class OperationalEntitySpecs
             listColumns: ['type', 'number', 'status', 'issue_date', 'total', 'tax_total'],
             tqlFields: fn () => FiscalDocumentTqlFields::definitions(),
             rules: [
-                'Transmitir, cancelar, corrigir ou reenviar documento fiscal é feito pelas ações da tela; rejeições têm o assistente de rejeição próprio.',
+                'Transmitir, consultar, cancelar, corrigir ou inutilizar documento fiscal: use as ações da tela (com confirmação); rejeições têm o assistente de rejeição próprio.',
                 'Valores vêm do banco: some e conte apenas com o que QueryEntityTool devolver.',
             ],
             defaultSort: 'id',
@@ -201,7 +201,7 @@ final class OperationalEntitySpecs
             searchColumns: ['serial_number', 'asset_tag'],
             listColumns: ['serial_number', 'asset_tag', 'status'],
             tqlFields: fn () => AssetTqlFields::definitions(),
-            rules: ['Cadastro, baixa e mudança de situação de equipamentos são feitos pelo formulário e pelas ações da tela.'],
+            rules: ['Cadastrar, alterar ou excluir equipamentos: use as ações da tela (com confirmação).'],
             defaultSort: 'serial_number',
             scope: fn (Builder $query) => $query->with(['product:id,name', 'warehouse:id,name', 'branch:id,name']),
             description: 'Equipamentos (bens com número de série): consulta por situação, produto, depósito e filial.',
@@ -238,7 +238,7 @@ final class OperationalEntitySpecs
             listColumns: ['type', 'track', 'quantity', 'balance_after', 'notes', 'created_at'],
             tqlFields: fn () => StockMovementTqlFields::definitions(),
             rules: [
-                'O razão de estoque é imutável: entradas, saídas, ajustes e transferências são lançados pelas telas de estoque.',
+                'O razão de estoque é imutável: ajustes e transferências entram como novos lançamentos pelas ações da tela (com confirmação), nunca editando movimentos.',
                 'A busca livre procura pelo nome ou SKU do produto.',
             ],
             defaultSort: 'id',
@@ -276,7 +276,7 @@ final class OperationalEntitySpecs
             searchColumns: [],
             listColumns: ['quantity', 'notes', 'created_at'],
             tqlFields: fn () => StockMovementTqlFields::definitions(),
-            rules: ['Novas transferências são lançadas pelo botão da tela (o razão de estoque é imutável).', 'A busca livre procura pelo nome ou SKU do produto.'],
+            rules: ['Novas transferências entram pelas ações da tela (com confirmação); o razão de estoque é imutável.', 'A busca livre procura pelo nome ou SKU do produto.'],
             defaultSort: 'id',
             scope: fn (Builder $query) => $query->transfers()
                 ->with(['product:id,name,sku', 'warehouse:id,name', 'destinationWarehouse:id,name', 'asset:id,asset_tag'])
@@ -316,7 +316,7 @@ final class OperationalEntitySpecs
             tqlFields: fn () => StockBalanceTqlFields::definitions(),
             rules: [
                 'Disponível = quantidade − reservado (já vem calculado em available).',
-                'Entradas, saídas e ajustes de saldo são lançados pelas ações da tela de estoque.',
+                'Ajustes e transferências de saldo: use as ações da tela (com confirmação).',
                 'A busca livre procura pelo nome ou SKU do produto.',
             ],
             defaultSort: 'product_id',
@@ -363,7 +363,7 @@ final class OperationalEntitySpecs
             displayColumn: 'cycle_number',
             rules: [
                 'Campos calculados aceitos no TQL: billable = true (pronto para faturar), has_title = false (sem título gerado), generate_date (data de geração da fatura) e customer.',
-                'Faturar, gerar NF ou título é feito pelas ações da tela (ou pelo Auditar com aprovação); o assistente consulta e prioriza.',
+                'Gerar título, estornar ou emitir NFS-e de um ciclo: use as ações da tela (com confirmação), só com pedido explícito do usuário.',
                 'Quando um ciclo não pode ser faturado, mostre blocking_reason como está.',
             ],
             defaultSort: 'billing_cycles.due_date',
@@ -418,9 +418,9 @@ final class OperationalEntitySpecs
             },
             displayColumn: 'our_number',
             rules: [
-                'Gerar boletos, enviar remessa CNAB e processar o retorno do banco são ações da tela; o assistente consulta e prioriza.',
+                'Gerar remessa CNAB: use as ações da tela (com confirmação). O retorno do banco é um arquivo enviado na tela.',
                 'Valor e vencimento são do título financeiro do boleto (title_amount, title_due_date); não some valores, cite os registros.',
-                'Boletos rejeitados ou pendentes de baixa no banco merecem destaque: diga o que fazer na tela (reenviar remessa, conferir retorno).',
+                'Boletos rejeitados ou pendentes de baixa no banco merecem destaque: proponha a ação adequada (ex.: nova remessa) ou explique o passo na tela quando depender de arquivo.',
             ],
             defaultSort: 'created_at',
             scope: fn (Builder $query) => $query

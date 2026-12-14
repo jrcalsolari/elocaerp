@@ -7,6 +7,7 @@ import {
     ListModalOverlay,
     useIndexWorkspaceModal,
 } from '@/Components/ListModalOverlay';
+import CommitmentDerivedFlag from '@/Pages/Operation/Commitments/Partials/CommitmentDerivedFlag';
 import CommitmentKanbanCard from '@/Pages/Operation/Commitments/Partials/CommitmentKanbanCard';
 import CommitmentShowPanel from '@/Pages/Operation/Commitments/Partials/CommitmentShowPanel';
 import { logisticsScreenItems, logisticsDashboardAside, logisticsDashboardTop } from '@/Pages/Operation/Partials/LogisticsScreenLinks';
@@ -84,12 +85,15 @@ export default function Index({
                 label: 'Situação',
                 sortable: true,
                 render: (row) => (
-                    <StatusBadge
-                        entityType="commercial_document"
-                        value={row.status}
-                        labels={operationalCommitmentStatusLabels}
-                        tones={operationalCommitmentStatusTones}
-                    />
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                        <StatusBadge
+                            entityType="commercial_document"
+                            value={row.status}
+                            labels={operationalCommitmentStatusLabels}
+                            tones={operationalCommitmentStatusTones}
+                        />
+                        <CommitmentDerivedFlag row={row} />
+                    </span>
                 ),
             },
             {

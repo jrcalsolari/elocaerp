@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FinancialTitleType;
 use App\Models\Concerns\HasAttachments;
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -15,6 +16,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class FinancialTitle extends Model
 {
     use HasAttachments;
+    use HasStatusDefinition;
     use LogsActivity;
     use SoftDeletes;
 

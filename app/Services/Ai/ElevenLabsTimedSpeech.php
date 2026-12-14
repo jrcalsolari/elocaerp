@@ -2,6 +2,10 @@
 
 namespace App\Services\Ai;
 
+use App\Ai\Usage\AiUsageContext;
+use App\Ai\Usage\AiUsageRecorder;
+use App\Enums\AiUsageOperation;
+use App\Enums\AiUsageSource;
 use Illuminate\Support\Facades\Http;
 
 class ElevenLabsTimedSpeech
@@ -52,10 +56,21 @@ class ElevenLabsTimedSpeech
             config('ai.providers.eleven.headers', []),
         );
 
-        $response = Http::withHeaders($headers)
-            ->timeout(60)
-            ->post("{$baseUrl}/text-to-speech/{$voiceId}/with-timestamps", $payload)
-            ->throw();
+        $startedAt = hrtime(true);
+
+        try {
+            $response = Http::withHeaders($headers)
+                ->timeout(60)
+                ->post("{$baseUrl}/text-to-speech/{$voiceId}/with-timestamps", $payload)
+                ->throw();
+        } catch (\Throwable $exception) {
+            $this->recordUsage($model, $spokenText, 0, $startedAt, error: $exception);
+
+            throw $exception;
+        }
+
+        /** A tabela de preço da ElevenLabs é por caractere enviado; o cabeçalho character-cost (créditos) fica como referência. */
+        $this->recordUsage($model, $spokenText, mb_strlen($spokenText), $startedAt, metadata: ['character_cost_header' => $response->header('character-cost') ?: null]);
 
         $payload = $response->json();
         $alignment = $payload['alignment'] ?? [];
@@ -69,6 +84,29 @@ class ElevenLabsTimedSpeech
             'spoken_text' => $spokenText,
             'words' => $this->groupCharactersIntoWords($characters, $starts, $ends),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $metadata
+     */
+    private function recordUsage(string $model, string $spokenText, int $characters, int|float $startedAt, ?\Throwable $error = null, ?array $metadata = null): void
+    {
+        AiUsageContext::scope(['source' => AiUsageSource::TextToSpeech], fn () => app(AiUsageRecorder::class)->record([
+            'operation' => AiUsageOperation::TextToSpeech,
+            'provider' => 'eleven',
+            'model' => $model,
+            'requested_model' => $model,
+            'agent' => 'ElevenLabsTimedSpeech',
+            'status' => $error ? 'error' : 'ok',
+            'error' => $error,
+            'units' => $characters,
+            'unit_type' => 'characters',
+            'duration_ms' => (int) round((hrtime(true) - $startedAt) / 1_000_000),
+            'steps' => 1,
+            'metadata' => $metadata,
+        ], [
+            'input_text' => $spokenText,
+        ]));
     }
 
     /**

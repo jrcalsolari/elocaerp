@@ -6,6 +6,7 @@ use App\Enums\AvailabilityType;
 use App\Enums\CommercialDocumentType;
 use App\Enums\CommitmentType;
 use App\Models\Concerns\HasAttachments;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Models\Concerns\ScopesByBranchAccess;
 use App\Models\Concerns\ScopesByWarehouseAccess;
 use App\Services\Commercial\RentalStateMachine;
@@ -21,6 +22,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class CommercialDocument extends Model
 {
     use HasAttachments;
+    use HasStatusDefinition;
     use LogsActivity;
     use ScopesByBranchAccess;
     use ScopesByWarehouseAccess;
@@ -117,12 +119,27 @@ class CommercialDocument extends Model
         ];
     }
 
+    /**
+     * Filial de quem não informou uma (copiloto, API, integrações): a do depósito do documento, senão a principal,
+     * a mesma que o formulário da tela já traz preenchida. Sem filial o documento não fatura (parametrização fiscal).
+     */
+    private function defaultBranchId(): ?string
+    {
+        $fromWarehouse = $this->warehouse_id !== null
+            ? Warehouse::query()->whereKey($this->warehouse_id)->value('branch_id')
+            : null;
+
+        return $fromWarehouse ?? Branch::query()->where('is_main', true)->where('active', true)->value('id');
+    }
+
     protected static function booted(): void
     {
         static::creating(function (self $model) {
             if (empty($model->uuid)) {
                 $model->uuid = (string) Str::uuid();
             }
+
+            $model->branch_id ??= $model->defaultBranchId();
         });
     }
 

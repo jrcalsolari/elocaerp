@@ -182,11 +182,23 @@ export default function PrintPreviewModal({
     const iframeRef = useRef(null);
     const [copied, setCopied] = useState(false);
     const [viewUrl, setViewUrl] = useState(url);
+    const [unavailable, setUnavailable] = useState(false);
 
     useEffect(() => {
         setViewUrl(url);
         setCopied(false);
+        setUnavailable(false);
     }, [url, show]);
+
+    // QA2-COM-046: página de pendência (data-print-unavailable) não oferece Imprimir, PDF nem link.
+    const handleFrameLoad = () => {
+        try {
+            const body = iframeRef.current?.contentDocument?.body;
+            setUnavailable(Boolean(body?.dataset?.printUnavailable));
+        } catch {
+            setUnavailable(false);
+        }
+    };
 
     if (!show || !url || !viewUrl) {
         return null;
@@ -242,19 +254,19 @@ export default function PrintPreviewModal({
             mainClassName="flex min-h-0 flex-col overflow-hidden p-0"
             headerActions={
                 <div className="flex items-center gap-2">
-                    <SecondaryButton type="button" icon="link" onClick={handleCopyLink}>
+                    <SecondaryButton type="button" icon="link" onClick={handleCopyLink} disabled={unavailable}>
                         {copied ? 'Link copiado' : 'Copiar link'}
                     </SecondaryButton>
                     {pdf ? (
-                        <SecondaryButton type="button" icon="eye" onClick={handleOpenHtml}>
+                        <SecondaryButton type="button" icon="eye" onClick={handleOpenHtml} disabled={unavailable}>
                             Visualizar HTML
                         </SecondaryButton>
                     ) : (
-                        <SecondaryButton type="button" icon="file-pdf" onClick={handleOpenPdf}>
+                        <SecondaryButton type="button" icon="file-pdf" onClick={handleOpenPdf} disabled={unavailable}>
                             PDF
                         </SecondaryButton>
                     )}
-                    <PrimaryButton type="button" icon="print" onClick={handlePrint}>
+                    <PrimaryButton type="button" icon="print" onClick={handlePrint} disabled={unavailable}>
                         Imprimir
                     </PrimaryButton>
                 </div>
@@ -264,6 +276,7 @@ export default function PrintPreviewModal({
                 ref={iframeRef}
                 key={viewUrl}
                 src={viewUrl}
+                onLoad={handleFrameLoad}
                 title={typeof title === 'string' ? title : 'Documento para impressão'}
                 className="min-h-0 w-full flex-1 border-0 bg-white"
             />

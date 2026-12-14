@@ -3,6 +3,18 @@
 **Ambiente:** `http://demo.localhost` · `admin@gestaohub.test` / `password`  
 **Atualizado:** 2026-09-08 (cockpit drill-downs Financeiro/O.S./Atendimentos R141)
 
+## UX-W8 — Contexto + seções nomeadas (2026-12-13) — substitui o "Modo avançado" da W7
+
+| Entrega | Status | Observação |
+|---------|--------|------------|
+| `FormAdvancedSection` removido; nenhuma tela usa "Modo avançado" (guarda em `UxSeniorPlanTest`) | ✅ | ~20 forms migrados |
+| `FormContextBar` (filial/depósito/tabela como chips no topo, create e edit) | ✅ | Venda, orçamento, compra, O.S., locação, envio, cotação de compra, chamado, NF, título |
+| `FormDetailSection` com resumo, auto-abertura em erro e estado persistido | ✅ | Pagamento, Entrega, Comercial, Classificação, Observações… |
+| Ordem cronológica (filial → cliente → vendedor → itens → pagamento → entrega) | ✅ | Teste de ordem em `UxSeniorPlanTest` |
+| Mesmo layout no create e no edit (`CommercialDocumentForm`, `ServiceOrderForm`) | ✅ | 1 árvore de JSX |
+
+> Linhas abaixo que citam “Modo avançado” são histórico das rodadas anteriores à W8.
+
 ## UX-W7 — Inferência e modo avançado (2026-09-07)
 
 | Entrega | Status | Evidência browser |

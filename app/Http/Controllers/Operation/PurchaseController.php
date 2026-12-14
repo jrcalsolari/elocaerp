@@ -42,8 +42,10 @@ use App\Support\Tql\PurchaseOrderTqlFields;
 use App\Support\Tql\TqlRelationValues;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PurchaseController extends Controller
@@ -150,7 +152,12 @@ class PurchaseController extends Controller
             abort(404);
         }
 
-        $doc = $this->statusService->transition($commercialDocument, $request->validated('status'));
+        try {
+            $doc = $this->statusService->transition($commercialDocument, $request->validated('status'), $request->validated('reason'));
+        } catch (InvalidArgumentException $exception) {
+            // QA2-COM-060: transição proibida (POST direto, aba com estado velho) volta 422 com a mensagem, não 500.
+            throw ValidationException::withMessages(['status' => $exception->getMessage()]);
+        }
         $label = collect($this->statusDefinitions->optionsFor(EntityType::Purchase))
             ->firstWhere('value', $doc->status instanceof \BackedEnum ? $doc->status->value : (string) $doc->status)['label']
             ?? (string) $doc->status;

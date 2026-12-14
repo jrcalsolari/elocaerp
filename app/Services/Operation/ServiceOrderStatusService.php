@@ -6,6 +6,7 @@ use App\Enums\CommercialDocumentType;
 use App\Enums\EntityType;
 use App\Models\CommercialDocument;
 use App\Models\Warehouse;
+use App\Services\Cancellation\EntityCancellationService;
 use App\Services\Cockpit\CockpitBroadcastService;
 use App\Services\Commercial\DocumentStatusIntervalRecorder;
 use App\Services\Financial\FinancialDocumentPostingService;
@@ -13,20 +14,14 @@ use App\Services\Fiscal\AutoFiscalEmissionService;
 use App\Services\Status\StatusDefinitionService;
 use App\Services\Stock\StockLedger;
 use App\Support\ProductStockRules;
+use App\Support\Status\BaseState;
+use App\Support\Status\StatusModuleDefinition;
+use App\Support\Status\StatusModuleRegistry;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class ServiceOrderStatusService
 {
-    /** @var array<string, array<int, string>> */
-    private const TRANSITIONS = [
-        'open' => ['in_progress', 'waiting_parts', 'completed', 'cancelled'],
-        'in_progress' => ['waiting_parts', 'completed', 'cancelled'],
-        'waiting_parts' => ['in_progress', 'completed', 'cancelled'],
-        'completed' => ['cancelled'],
-        'cancelled' => [],
-    ];
-
     public function __construct(
         private readonly StatusDefinitionService $statusDefinitions,
         private readonly FinancialDocumentPostingService $postingService,
@@ -35,7 +30,10 @@ class ServiceOrderStatusService
         private readonly DocumentStatusIntervalRecorder $statusIntervals,
     ) {}
 
-    public function transition(CommercialDocument $document, string $toStatus): CommercialDocument
+    /**
+     * @param  string|null  $reason  motivo do cancelamento: obrigatório ao ir para `cancelled` (RN-AUD-05, QA2-COM-055)
+     */
+    public function transition(CommercialDocument $document, string $toStatus, ?string $reason = null): CommercialDocument
     {
         $this->assertServiceOrder($document);
 
@@ -47,16 +45,31 @@ class ServiceOrderStatusService
             return $document;
         }
 
-        if (! in_array($toStatus, self::TRANSITIONS[$fromStatus] ?? [], true)) {
-            throw new InvalidArgumentException("Transição não permitida: {$fromStatus} → {$toStatus}");
+        if (! $this->module()->allowsBaseTransition($fromStatus, $toStatus)) {
+            // QA2-COM-060: mensagem com os nomes das situações (o controller devolve 422 em `status`).
+            throw new InvalidArgumentException(sprintf(
+                'Transição não permitida: %s → %s.',
+                $this->statusDefinitions->find(EntityType::ServiceOrder, $fromStatus)?->label ?? $fromStatus,
+                $this->statusDefinitions->find(EntityType::ServiceOrder, $toStatus)?->label ?? $toStatus,
+            ));
         }
 
         if ($this->statusDefinitions->blocksEditing(EntityType::ServiceOrder, $fromStatus)) {
             throw new InvalidArgumentException('Ordem de serviço bloqueada para edição nesta situação.');
         }
 
-        return DB::transaction(function () use ($document, $toStatus, $fromStatus) {
+        $cancellation = app(EntityCancellationService::class);
+
+        if ($toStatus === 'cancelled') {
+            $cancellation->assertReasonGiven($document, $reason);
+        }
+
+        return DB::transaction(function () use ($document, $toStatus, $fromStatus, $reason, $cancellation) {
             $document->update(['status' => $toStatus]);
+
+            if ($toStatus === 'cancelled' && filled($reason)) {
+                $cancellation->recordReason($document, (string) $reason);
+            }
             $this->statusIntervals->recordTransition($document, $toStatus, auth()->id());
             $document = $document->fresh(['items.product', 'parties', 'branch', 'warehouse']);
 
@@ -96,7 +109,7 @@ class ServiceOrderStatusService
         $options = collect($this->statusDefinitions->optionsFor(EntityType::ServiceOrder))
             ->keyBy('value');
 
-        return collect(self::TRANSITIONS[$fromStatus] ?? [])
+        return collect($this->moduleTargets($fromStatus))
             ->map(fn (string $value) => [
                 'value' => $value,
                 'label' => $options->get($value)['label'] ?? $value,
@@ -138,5 +151,30 @@ class ServiceOrderStatusService
         if ($document->type !== CommercialDocumentType::ServiceOrder) {
             throw new InvalidArgumentException('Documento não é ordem de serviço.');
         }
+    }
+
+    /**
+     * Transições: fonte única no módulo de situação (App\Support\Status\Modules).
+     */
+    private function module(): StatusModuleDefinition
+    {
+        return app(StatusModuleRegistry::class)->for(EntityType::ServiceOrder);
+    }
+
+    /**
+     * Estados base de destino que o usuário pode escolher a partir do estado atual.
+     *
+     * @return list<string>
+     */
+    private function moduleTargets(string $fromStatus): array
+    {
+        $from = $this->module()->baseState($fromStatus);
+
+        return collect($this->module()->baseStates())
+            ->filter(fn (BaseState $base) => $from !== null && $base->key !== $fromStatus
+                && $from->allowsTransitionTo($base->key) && ! $base->isSystemOnly())
+            ->map(fn (BaseState $base) => $base->key)
+            ->values()
+            ->all();
     }
 }

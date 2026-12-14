@@ -20,6 +20,7 @@ class StoreProductUnitRequest extends FormRequest
         return [
             'code' => ['required', 'string', 'max:10', Rule::unique('product_units', 'code')],
             'name' => ['required', 'string', 'max:255'],
+            'fractional_quantity' => ['boolean'],
             'active' => ['boolean'],
         ];
     }

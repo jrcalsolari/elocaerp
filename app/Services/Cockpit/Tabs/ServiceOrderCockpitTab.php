@@ -5,13 +5,15 @@ namespace App\Services\Cockpit\Tabs;
 use App\Enums\CommercialDocumentType;
 use App\Enums\EntityType;
 use App\Enums\ServiceOrderPriority;
+use App\Enums\StatusCapability;
 use App\Models\CommercialDocument;
-use App\Models\StatusDefinition;
 use App\Services\Cockpit\AbstractCockpitTab;
 use App\Services\Cockpit\CockpitChartBuilderService;
 use App\Services\Cockpit\CockpitFinancialDimensionChartService;
 use App\Services\Cockpit\CockpitProductChartService;
+use App\Support\Status\BaseState;
 use App\Support\Status\StatusDefinitionJoin;
+use App\Support\Status\StatusModuleRegistry;
 
 class ServiceOrderCockpitTab extends AbstractCockpitTab
 {
@@ -131,10 +133,10 @@ class ServiceOrderCockpitTab extends AbstractCockpitTab
             ? round(($deadlines['overdue'] / $withDue) * 100, 1)
             : 0;
 
-        $financialStatusKeys = StatusDefinition::query()
-            ->where('entity_type', EntityType::ServiceOrder)
-            ->where('affects_financial', true)
-            ->pluck('key');
+        $financialStatusKeys = collect(app(StatusModuleRegistry::class)->for(EntityType::ServiceOrder)->baseStates())
+            ->filter(fn (BaseState $base) => $base->has(StatusCapability::PostsFinancial))
+            ->map(fn (BaseState $base) => $base->key)
+            ->values();
 
         $billingByMonth = $charts->sumByMonth(
             CommercialDocument::query()

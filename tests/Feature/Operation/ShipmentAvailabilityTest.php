@@ -8,14 +8,20 @@ use App\Enums\StockMovementType;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\CommercialDocument;
+use App\Models\Inspection;
+use App\Models\OperationalCommitment;
 use App\Models\Partner;
 use App\Models\Product;
+use App\Models\ReturnEntry;
 use App\Models\Shipment;
 use App\Models\StockBalance;
 use App\Models\StockMovement;
 use App\Models\Warehouse;
+use App\Services\Commercial\RentalStateMachine;
+use App\Services\Operation\InspectionService;
 use App\Services\Organization\TenantSettingService;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Validation\ValidationException;
 
 require_once __DIR__.'/../../Helpers/TenantHelpers.php';
 
@@ -165,7 +171,7 @@ test('envio seriado recusa bem com cliente', function () {
             ]],
         ])
         ->assertRedirect()
-        ->assertSessionHasErrors('items');
+        ->assertSessionHasErrors(['items.0.asset_id' => 'O bem precisa estar disponível (ou reservado para esta locação) para ser enviado.']);
 });
 
 test('envio seriado exige asset_id', function () {
@@ -332,4 +338,165 @@ test('locação recusa bem com cliente quando seleção habilitada', function ()
         ])
         ->assertRedirect()
         ->assertSessionHasErrors('items.0.asset_ids.0');
+});
+
+test('envio seriado recusa mais de uma unidade na mesma linha do bem', function () {
+    ['product' => $product, 'warehouse' => $warehouse, 'availableAsset' => $asset] = shipmentSerializedFixture();
+    $rental = shipmentRentalForProduct($product, 2);
+
+    actingAsTenantUser();
+
+    $this->from(route('operation.shipments.index'))
+        ->post(route('operation.shipments.store'), [
+            'commercial_document_id' => $rental->id,
+            'warehouse_id' => $warehouse->id,
+            'items' => [['product_id' => $product->id, 'asset_id' => $asset->id, 'quantity' => 2]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasErrors(['items.0.quantity' => 'Bem seriado sai um por linha: use quantidade 1 e uma linha para cada bem.']);
+});
+
+test('retorno de item seriado sem o bem diz quais bens estão com o cliente', function () {
+    ['product' => $product, 'warehouse' => $warehouse, 'availableAsset' => $asset] = shipmentSerializedFixture();
+    $rental = shipmentRentalForProduct($product, 1);
+
+    actingAsTenantUser();
+
+    $this->post(route('operation.shipments.store'), [
+        'commercial_document_id' => $rental->id,
+        'warehouse_id' => $warehouse->id,
+        'items' => [['product_id' => $product->id, 'asset_id' => $asset->id, 'quantity' => 1]],
+    ])->assertSessionHasNoErrors();
+
+    $this->from(route('operation.rental-returns.index'))
+        ->post(route('operation.rental-returns.store'), [
+            'commercial_document_id' => $rental->id,
+            'warehouse_id' => $warehouse->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'condition' => 'good']],
+        ])
+        ->assertSessionHasErrors(['items.0.asset_id' => 'Item seriado: informe o bem devolvido (um por linha). Com o cliente: '.$asset->serial_number.'.']);
+});
+
+test('bem devolvido com avaria abre vistoria ligada ao retorno e a aprovação devolve o bem ao estoque com entrada no razão', function () {
+    ['product' => $product, 'warehouse' => $warehouse, 'availableAsset' => $asset] = shipmentSerializedFixture();
+    $rental = shipmentRentalForProduct($product, 1);
+
+    actingAsTenantUser();
+
+    $this->post(route('operation.shipments.store'), [
+        'commercial_document_id' => $rental->id,
+        'warehouse_id' => $warehouse->id,
+        'items' => [['product_id' => $product->id, 'asset_id' => $asset->id, 'quantity' => 1]],
+    ])->assertSessionHasNoErrors();
+    $this->post(route('operation.rental-returns.store'), [
+        'commercial_document_id' => $rental->id,
+        'warehouse_id' => $warehouse->id,
+        'items' => [['product_id' => $product->id, 'asset_id' => $asset->id, 'quantity' => 1, 'condition' => 'damaged']],
+    ])->assertSessionHasNoErrors();
+
+    $inspection = withTenant(fn () => Inspection::query()->where('asset_id', $asset->id)->sole());
+    $return = withTenant(fn () => ReturnEntry::query()->where('origin_document_id', $rental->id)->sole());
+
+    $this->put(route('operation.inspections.update', $inspection), ['status' => 'approved'])->assertSessionHasNoErrors();
+
+    withTenant(function () use ($inspection, $return, $asset) {
+        expect($inspection->predecessor_id)->toBe($return->id)
+            ->and($asset->fresh()->status)->toBe(AssetStatus::Available->value)
+            ->and(StockMovement::query()->where('asset_id', $asset->id)->where('type', 'entry')->where('reference_id', $return->id)->exists())->toBeTrue()
+            ->and($return->fresh()->status)->toBe('received');
+    });
+});
+
+test('não abre segunda vistoria para o mesmo bem com uma ainda em aberto no retorno', function () {
+    ['availableAsset' => $asset] = shipmentSerializedFixture();
+
+    withTenant(function () use ($asset) {
+        app(InspectionService::class)->create(['asset_id' => $asset->id]);
+
+        expect(fn () => app(InspectionService::class)->create(['asset_id' => $asset->id]))
+            ->toThrow(ValidationException::class);
+    });
+});
+
+test('no retorno com um bem avariado o bem devolvido em bom estado volta disponível', function () {
+    ['product' => $product, 'warehouse' => $warehouse, 'availableAsset' => $goodAsset] = shipmentSerializedFixture();
+    $damagedAsset = withTenant(fn () => Asset::query()->create([
+        'product_id' => $product->id,
+        'asset_type_id' => $goodAsset->asset_type_id,
+        'serial_number' => 'SHIP-DMG-'.uniqid(),
+        'status' => AssetStatus::Available->value,
+        'warehouse_id' => $warehouse->id,
+        'branch_id' => $warehouse->branch_id,
+    ]));
+    $rental = shipmentRentalForProduct($product, 2);
+
+    actingAsTenantUser();
+
+    $this->post(route('operation.shipments.store'), [
+        'commercial_document_id' => $rental->id,
+        'warehouse_id' => $warehouse->id,
+        'items' => [
+            ['product_id' => $product->id, 'asset_id' => $goodAsset->id, 'quantity' => 1],
+            ['product_id' => $product->id, 'asset_id' => $damagedAsset->id, 'quantity' => 1],
+        ],
+    ])->assertSessionHasNoErrors();
+    $this->post(route('operation.rental-returns.store'), [
+        'commercial_document_id' => $rental->id,
+        'warehouse_id' => $warehouse->id,
+        'items' => [
+            ['product_id' => $product->id, 'asset_id' => $goodAsset->id, 'quantity' => 1, 'condition' => 'good'],
+            ['product_id' => $product->id, 'asset_id' => $damagedAsset->id, 'quantity' => 1, 'condition' => 'damaged'],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    withTenant(function () use ($goodAsset, $damagedAsset) {
+        expect($goodAsset->fresh()->status)->toBe(AssetStatus::Available->value)
+            ->and($damagedAsset->fresh()->status)->toBe(AssetStatus::Maintenance->value)
+            ->and(Inspection::query()->where('asset_id', $goodAsset->id)->exists())->toBeFalse()
+            ->and(Inspection::query()->where('asset_id', $damagedAsset->id)->exists())->toBeTrue();
+    });
+});
+
+function shipmentRentalCommitment(CommercialDocument $rental, Product $product, float $quantity): OperationalCommitment
+{
+    return withTenant(fn () => OperationalCommitment::query()->create([
+        'commercial_document_id' => $rental->id,
+        'product_id' => $product->id,
+        'quantity' => $quantity,
+        'start_date' => $rental->start_date,
+        'end_date' => $rental->end_date,
+        'status' => 'active',
+    ]));
+}
+
+test('devolução completa conclui o contrato e libera as reservas dele', function () {
+    ['warehouse' => $warehouse, 'trackedProduct' => $product] = shipmentQuantityFixture(10);
+    $rental = shipmentRentalForProduct($product, 4);
+    $commitment = shipmentRentalCommitment($rental, $product, 4);
+
+    actingAsTenantUser();
+
+    $items = [['product_id' => $product->id, 'quantity' => 4]];
+    $this->post(route('operation.shipments.store'), ['commercial_document_id' => $rental->id, 'warehouse_id' => $warehouse->id, 'items' => $items])->assertSessionHasNoErrors();
+    $this->post(route('operation.rental-returns.store'), ['commercial_document_id' => $rental->id, 'warehouse_id' => $warehouse->id, 'items' => $items])->assertSessionHasNoErrors();
+
+    withTenant(function () use ($rental, $commitment) {
+        expect($rental->fresh()->status->value ?? $rental->fresh()->status)->toBe('completed')
+            ->and($commitment->fresh()->status)->toBe('completed');
+    });
+});
+
+test('contrato cancelado cancela as reservas dele', function () {
+    ['trackedProduct' => $product] = shipmentQuantityFixture(10);
+    $rental = shipmentRentalForProduct($product, 2);
+    $commitment = shipmentRentalCommitment($rental, $product, 2);
+
+    actingAsTenantUser();
+
+    withTenant(function () use ($rental, $commitment) {
+        $rental->update(['status' => 'approved']);
+        app(RentalStateMachine::class)->transition($rental->fresh(), 'cancelled');
+
+        expect($commitment->fresh()->status)->toBe('cancelled');
+    });
 });

@@ -8,7 +8,8 @@ import FormField from '@/Components/Form/FormField';
 import FormGrid, { fieldSpanClass } from '@/Components/Form/FormGrid';
 import Select from '@/Components/Form/Select';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import QuotationRentalFields from '@/Pages/Commercial/Documents/Partials/QuotationRentalFields';
 import AttachmentManager from '@/Components/AttachmentManager';
 import SecondaryButton from '@/Components/SecondaryButton';
@@ -31,12 +32,26 @@ import {
     resolveCommercialIntent,
     tracksStock,
 } from '@/config/constants';
-import { hideWhenSingleOption, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
+import {
+    hasChoice,
+    readRememberedContext,
+    rememberContext,
+    resolveContextDefault,
+    useEssentialCreateMode,
+} from '@/hooks/useEssentialCreateMode';
+import { optionLabel } from '@/utils/formSummary';
 import { getFieldError } from '@/utils/formErrors';
-import { resolveUnitPrice as resolvePriceFromTable } from '@/utils/priceTable';
-import { useId, useMemo, useState, useEffect } from 'react';
-import { addCalendarDays, toCalendarDateInput } from '@/utils/datetime';
+import {
+    defaultPriceTableId as defaultPriceTableIdOn,
+    isPriceTableValidOn,
+    priceTableNotice,
+    priceTableOptionsOn,
+    resolveUnitPrice as resolvePriceFromTable,
+} from '@/utils/priceTable';
+import { useId, useMemo, useRef, useState, useEffect } from 'react';
+import { addCalendarDays, formatDate, formatDateTime, toCalendarDateInput } from '@/utils/datetime';
 import { formatMoney } from '@/utils/money';
+import { ACTIVE_PARTNERS_ONLY } from '@/config/entityRelations';
 
 const lineTotal = (item) => Number(item.quantity || 0) * Number(item.unit_price || 0);
 
@@ -58,20 +73,22 @@ function attachmentSaveLabel(documentType, isPurchaseFlow) {
     return 'o orçamento';
 }
 
+const CONTEXT_SCOPE = 'commercial';
+
 function generalSectionDescription(documentType, isPurchaseFlow) {
     if (documentType === 'service_order') {
-        return 'Cliente, tipo e prioridade, depois filial, canal e vendedor. Situação, prazos e laudo ficam no modo avançado.';
+        return 'Quem é o cliente e que tipo de atendimento. Técnicos, prazos e laudo vêm depois dos serviços.';
     }
 
     if (isPurchaseFlow) {
-        return 'Fornecedor e itens. Filial, depósito e emissão usam o padrão do tenant quando possível.';
+        return 'De quem você está comprando. Prazos, pagamento e transporte vêm depois dos itens.';
     }
 
     if (documentType === 'sale') {
-        return 'Cliente e itens. Canal, vendedor e validade ficam no modo avançado ou são inferidos.';
+        return 'Para quem e quem vendeu. Pagamento, entrega e canal vêm depois dos itens.';
     }
 
-    return 'Cliente e itens. Filial, vendedor e validade ficam no modo avançado ou são inferidos.';
+    return 'Para quem e quem atende. Pagamento, validade e canal vêm depois dos itens.';
 }
 
 const itemName = (item, catalog) =>
@@ -87,6 +104,29 @@ function productTracksPhysicalStock(product) {
 
 function formatStockValue(value) {
     return Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+}
+
+/**
+ * QA2-X-017: depois de um 422 no overlay, a listagem recarrega as props do form sem `product_ids` e o
+ * `stockPositions` volta vazio: a coluna Estoque caía para 0. Resposta vazia para o mesmo depósito mantém as
+ * últimas posições; resposta com posições (ou troca de depósito) substitui.
+ */
+export function useStickyStockPositions(stockPositions, warehouseId) {
+    const cacheRef = useRef({ warehouseId: null, positions: {} });
+    const key = String(warehouseId ?? '');
+    const incoming = stockPositions && typeof stockPositions === 'object' ? stockPositions : {};
+
+    if (Object.keys(incoming).length > 0) {
+        cacheRef.current = { warehouseId: key, positions: incoming };
+
+        return incoming;
+    }
+
+    if (cacheRef.current.warehouseId === key) {
+        return cacheRef.current.positions;
+    }
+
+    return incoming;
 }
 
 export default function CommercialDocumentForm({
@@ -113,7 +153,7 @@ export default function CommercialDocumentForm({
     priceTableItems = [],
     rentalPriceTables = [],
     rentalPriceTableItems = [],
-    stockPositions = {},
+    stockPositions: incomingStockPositions = {},
     sequencePreview = '',
     onContextChange,
     onPartnerChange,
@@ -124,7 +164,8 @@ export default function CommercialDocumentForm({
     middleSections = null,
     afterItemsSections = null,
     essentialCompanion = null,
-    advancedExtras = null,
+    detailSections = null,
+    issueDetailSection = null,
     maintenanceTypeOptions = [],
     fiscalDocument = null,
     fiscalReadOnly = false,
@@ -137,6 +178,7 @@ export default function CommercialDocumentForm({
     const [summaryOpen, setSummaryOpen] = useState(false);
     const [showXmlFiscalDetail, setShowXmlFiscalDetail] = useState(false);
     const showEssentialCreate = useEssentialCreateMode(documentId);
+    const stockPositions = useStickyStockPositions(incomingStockPositions, data.warehouse_id);
     const isRentalDocument = documentType === 'rental';
 
     const productCatalog = products.filter((product) => !product.is_service);
@@ -149,11 +191,43 @@ export default function CommercialDocumentForm({
         return warehouses.filter((warehouse) => String(warehouse.branch_id) === String(data.branch_id));
     }, [warehouses, data.branch_id]);
 
+    // Data de referência da vigência da tabela: a mesma que o backend valida (emissão; na locação, o início).
+    const priceReferenceDate = (isRentalDocument ? (data.start_date || data.issue_date) : data.issue_date) || '';
+    const priceTableOptions = useMemo(
+        () => priceTableOptionsOn(priceTables, priceReferenceDate, data.price_table_id),
+        [priceTables, priceReferenceDate, data.price_table_id],
+    );
+
     const isPurchase = documentType === 'purchase_order';
     const isPurchaseQuote = documentType === 'purchase_quote';
     const isPurchaseFlow = isPurchase || isPurchaseQuote;
     const customerRelationKey = isPurchaseFlow ? 'partner' : 'client';
     const [pickedPartner, setPickedPartner] = useState(null);
+
+    const rememberedContextApplied = useRef(false);
+    const defaultPriceTableApplied = useRef(false);
+
+    useEffect(() => {
+        if (!showEssentialCreate || rememberedContextApplied.current || branches.length < 2) {
+            return;
+        }
+
+        rememberedContextApplied.current = true;
+        const remembered = readRememberedContext(CONTEXT_SCOPE);
+        const rememberedBranchId = resolveContextDefault(branches, remembered.branch_id);
+
+        if (!remembered.branch_id || String(rememberedBranchId) === String(data.branch_id)) {
+            return;
+        }
+
+        const branchWarehouses = warehouses.filter((warehouse) => String(warehouse.branch_id) === String(rememberedBranchId));
+        const rememberedWarehouseId = resolveContextDefault(branchWarehouses, remembered.warehouse_id, () => false) ?? '';
+
+        setData((current) => ({ ...current, branch_id: rememberedBranchId, warehouse_id: rememberedWarehouseId }));
+        notifyContextChange({ branch_id: rememberedBranchId, warehouse_id: rememberedWarehouseId });
+        // Só no primeiro paint do create: depois o usuário decide.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showEssentialCreate, branches, warehouses]);
 
     useEffect(() => {
         if (!showEssentialCreate) {
@@ -181,13 +255,15 @@ export default function CommercialDocumentForm({
             patches.payment_method = paymentMethods[0].id;
         }
 
-        if (priceTables.length === 1 && !data.price_table_id && !isPurchaseFlow) {
-            const defaultTable = priceTables.find((table) => table.is_default) ?? priceTables[0];
+        // Só a padrão vigente entra sozinha (QA2-COM-013): outra tabela, mesmo sendo a única vigente, é escolha do usuário.
+        const defaultTableInForce = defaultPriceTableIdOn(priceTables, priceReferenceDate);
 
-            if (defaultTable?.id) {
-                patches.price_table_id = defaultTable.id;
-            }
+        // Uma vez só: depois, "Preço do cadastro" (vazio) é escolha do usuário e não volta para a padrão.
+        if (!defaultPriceTableApplied.current && defaultTableInForce && !data.price_table_id && !isPurchaseFlow) {
+            patches.price_table_id = defaultTableInForce;
         }
+
+        defaultPriceTableApplied.current = true;
 
         if (Object.keys(patches).length > 0) {
             setData((current) => ({ ...current, ...patches }));
@@ -215,6 +291,7 @@ export default function CommercialDocumentForm({
             commercialIntent,
             startDate: data.start_date,
             endDate: data.end_date,
+            referenceDate: priceReferenceDate,
             fallbackPrice: product?.sale_price ?? 0,
         });
     };
@@ -248,7 +325,18 @@ export default function CommercialDocumentForm({
     }, [data.items, isQuotation, productCatalog, serviceCatalog]);
     const hasRentalItems = Boolean(quotationBreakdown?.rental);
 
+    const rentalRepriceMounted = useRef(false);
+
     useEffect(() => {
+        // Na edição, abrir o documento não reprecifica o que já foi gravado (QA2-COM-012).
+        if (!rentalRepriceMounted.current) {
+            rentalRepriceMounted.current = true;
+
+            if (documentId) {
+                return;
+            }
+        }
+
         if (!isQuotation || !hasRentalItems) {
             return;
         }
@@ -359,11 +447,13 @@ export default function CommercialDocumentForm({
             branch_id: nextBranchId,
             warehouse_id: nextWarehouseId,
         }));
+        rememberContext(CONTEXT_SCOPE, { branch_id: nextBranchId, warehouse_id: nextWarehouseId });
         notifyContextChange({ branch_id: nextBranchId, warehouse_id: nextWarehouseId });
     };
 
     const handleWarehouseChange = (warehouseId) => {
         setData('warehouse_id', warehouseId || '');
+        rememberContext(CONTEXT_SCOPE, { warehouse_id: warehouseId || '' });
         notifyContextChange({ warehouse_id: warehouseId || '' });
     };
 
@@ -401,6 +491,23 @@ export default function CommercialDocumentForm({
         }));
     };
 
+    // QA2-COM-020: no documento novo, mudar a data para fora da vigência da tabela escolhida troca pela padrão
+    // vigente nessa data (ou preço do cadastro), com o aviso do chip, em vez de deixar o salvar recusar.
+    useEffect(() => {
+        if (documentId || isPurchaseFlow || !data.price_table_id) {
+            return;
+        }
+
+        const selected = priceTables.find((table) => String(table.id) === String(data.price_table_id));
+
+        if (!selected || isPriceTableValidOn(selected, priceReferenceDate)) {
+            return;
+        }
+
+        handlePriceTableChange(defaultPriceTableIdOn(priceTables, priceReferenceDate));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [priceReferenceDate]);
+
     const addProductItem = () => {
         const nextItem = isPurchase
             ? {
@@ -436,12 +543,66 @@ export default function CommercialDocumentForm({
         Object.entries(patch).forEach(([key, value]) => setData(key, value));
     };
 
-    const showServiceOrderBranch = !hideWhenSingleOption(branches, showEssentialCreate) && branches.length > 0;
-    const showServiceOrderWarehouse = !hideWhenSingleOption(filteredWarehouses, showEssentialCreate) && filteredWarehouses.length > 0;
-    const showServiceOrderPriceTable = !hideWhenSingleOption(priceTables, showEssentialCreate) && priceTables.length > 0 && !isPurchaseFlow;
-    const showServiceOrderSalesperson = !hideWhenSingleOption(representatives, showEssentialCreate) && !isPurchaseFlow;
-    const showServiceOrderChannel = !hideWhenSingleOption(salesChannels, showEssentialCreate) && !isPurchaseFlow;
-    const showServiceOrderStockFields = showServiceOrderWarehouse || showServiceOrderPriceTable;
+    const branchOptionsChoice = hasChoice(branches);
+    const warehouseOptionsChoice = hasChoice(filteredWarehouses);
+    // QA2-COM-052: a venda baixa o estoque de um depósito da filial; filial sem depósito ganha a orientação no topo.
+    const branchWithoutWarehouse = documentType === 'sale' && Boolean(data.branch_id) && filteredWarehouses.length === 0;
+    const contextItems = [
+        {
+            key: 'branch_id',
+            id: 'branch_id',
+            label: 'Filial',
+            icon: 'building',
+            relationKey: 'branch',
+            value: data.branch_id ?? '',
+            options: branches,
+            onChange: handleBranchChange,
+            error: getFieldError(errors, 'branch_id'),
+            hidden: !branchOptionsChoice,
+        },
+        {
+            key: 'warehouse_id',
+            id: 'warehouse_id',
+            label: 'Depósito',
+            icon: 'warehouse',
+            relationKey: 'warehouse',
+            value: data.warehouse_id ?? '',
+            options: filteredWarehouses,
+            onChange: handleWarehouseChange,
+            allowEmpty: true,
+            error: getFieldError(errors, 'warehouse_id'),
+            hint: isQuotation ? 'Usado na conversão do orçamento em venda ou locação.' : undefined,
+            emptyLabel: branchWithoutWarehouse ? 'Filial sem depósito' : undefined,
+            notice: branchWithoutWarehouse
+                ? 'Esta filial não tem depósito: a venda de produto com estoque não pode ser registrada. Cadastre um depósito para a filial em Cadastros > Filiais > Depósitos ou escolha outra filial.'
+                : null,
+            hidden: !warehouseOptionsChoice && !branchWithoutWarehouse,
+        },
+        {
+            key: 'price_table_id',
+            id: 'price_table_id',
+            label: 'Tabela',
+            icon: 'tags',
+            relationKey: 'priceTable',
+            value: data.price_table_id ?? '',
+            options: priceTableOptions,
+            onChange: handlePriceTableChange,
+            allowEmpty: true,
+            emptyLabel: 'Preço do cadastro',
+            hint: 'Trocar a tabela recalcula o preço dos itens de venda.',
+            notice: isPurchaseFlow ? null : priceTableNotice(priceTables, data.price_table_id, priceReferenceDate),
+            error: getFieldError(errors, 'price_table_id'),
+            hidden: isPurchaseFlow || (!hasChoice(priceTableOptions) && !priceTableNotice(priceTables, data.price_table_id, priceReferenceDate)),
+        },
+    ];
+    const isServiceOrder = documentType === 'service_order';
+    const showSalespersonInMain = !isPurchaseFlow && !isServiceOrder;
+    const partnerSpan = isPurchaseFlow ? 12 : (isServiceOrder || isRentalDocument ? 6 : 7);
+    const showValidUntil = !isServiceOrder && documentType !== 'sale' && !isPurchase;
+    const showCommercialDetails = !isPurchaseFlow || showValidUntil;
+    const showPaymentSection = !isQuotation
+        || (data.items ?? []).length === 0
+        || (quotationBreakdown?.sale + quotationBreakdown?.service) > 0;
 
     const summary = (
         <OrderSummary
@@ -451,6 +612,7 @@ export default function CommercialDocumentForm({
             lines={summaryLines}
             subtotal={subtotal}
             discount={data.discount ?? ''}
+            discountError={getFieldError(errors, 'discount')}
             freight={data.freight_amount ?? ''}
             taxAmount={isPurchase ? (data.tax_amount ?? '') : null}
             includeTaxesInTotal={includeTaxesInTotal}
@@ -488,326 +650,15 @@ export default function CommercialDocumentForm({
             <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-8">
                 <div className="space-y-5">
                     {prependSections}
-                    {showEssentialCreate ? (
-                        <>
-                            <FormSection
-                                title={documentType === 'service_order' ? 'Atendimento' : 'Dados gerais'}
-                                icon={documentType === 'service_order' ? 'clipboard-list' : 'file-signature'}
-                                dataTourSection="dados"
-                                description={generalSectionDescription(documentType, isPurchaseFlow)}
-                                collapsible={false}
-                            >
-                                <div className="space-y-4">
-                                    {sequencePreview ? (
-                                        <p className="text-xs text-gray-500">
-                                            Próximo código: <strong className="text-gray-700 dark:text-gray-200">{sequencePreview}</strong>
-                                        </p>
-                                    ) : null}
-                                    <FormGrid>
-                                        <FormField label={isPurchaseFlow ? 'Fornecedor' : 'Cliente'} htmlFor="partner_id" required span={documentType === 'service_order' || isRentalDocument ? 6 : 12} error={getFieldError(errors, 'partner_id')}>
-                                            <EntityRelationField
-                                                relationKey={customerRelationKey}
-                                                value={data.partner_id ?? ''}
-                                                onChange={(val) => {
-                                                    setData('partner_id', val);
-                                                    onPartnerChange?.(val);
-                                                }}
-                                                onSelectOption={setPickedPartner}
-                                                options={partners}
-                                                allowEmpty
-                                                placeholder={isPurchaseFlow ? 'Buscar fornecedor…' : 'Buscar cliente…'}
-                                                numericValue
-                                                hasError={Boolean(getFieldError(errors, 'partner_id'))}
-                                            />
-                                        </FormField>
-                                        {essentialCompanion}
-                                        {isRentalDocument && (
-                                            <>
-                                                <FormField label="Início" htmlFor="start_date" span={3} error={getFieldError(errors, 'start_date')}>
-                                                    <TextInput type="date" className="block w-full" value={data.start_date ?? ''} onChange={(e) => setData('start_date', e.target.value)} />
-                                                </FormField>
-                                                <FormField label="Fim" htmlFor="end_date" span={3} error={getFieldError(errors, 'end_date')}>
-                                                    <TextInput type="date" className="block w-full" value={data.end_date ?? ''} onChange={(e) => setData('end_date', e.target.value)} />
-                                                </FormField>
-                                            </>
-                                        )}
-                                    </FormGrid>
-                                    {documentType === 'service_order' && (showServiceOrderBranch || showServiceOrderChannel || showServiceOrderSalesperson) && (
-                                        <FormGrid>
-                                            {showServiceOrderBranch && (
-                                                <FormField label="Filial" htmlFor="branch_id" span={4} error={getFieldError(errors, 'branch_id')}>
-                                                    <EntityRelationField
-                                                        relationKey="branch"
-                                                        value={data.branch_id ?? ''}
-                                                        onChange={handleBranchChange}
-                                                        options={branches}
-                                                        hasError={Boolean(getFieldError(errors, 'branch_id'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                            {showServiceOrderChannel && (
-                                                <FormField label="Canal de venda" htmlFor="sales_channel_id" span={4} error={getFieldError(errors, 'sales_channel_id')}>
-                                                    <EntityRelationField
-                                                        relationKey="salesChannel"
-                                                        value={data.sales_channel_id ?? ''}
-                                                        onChange={(val) => setData('sales_channel_id', val || '')}
-                                                        options={salesChannels}
-                                                        allowEmpty
-                                                        hasError={Boolean(getFieldError(errors, 'sales_channel_id'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                            {showServiceOrderSalesperson && (
-                                                <FormField label="Vendedor" htmlFor="salesperson_id" span={4} error={getFieldError(errors, 'salesperson_id')}>
-                                                    <SalespersonField
-                                                        value={data.salesperson_id ?? ''}
-                                                        onChange={(val) => setData('salesperson_id', val)}
-                                                        options={representatives}
-                                                        hasError={Boolean(getFieldError(errors, 'salesperson_id'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                        </FormGrid>
-                                    )}
-                                </div>
-                            </FormSection>
+                    <FormContextBar items={contextItems} />
 
-                            {isQuotation && (
-                                <FormSection
-                                    title="Operação comercial"
-                                    icon="cart-shopping"
-                                    dataTourSection="operacao-comercial"
-                                    description="Depósito e pagamento usados na conversão do orçamento em venda ou locação."
-                                    collapsible={false}
-                                >
-                                    <FormGrid>
-                                        {!hideWhenSingleOption(filteredWarehouses, showEssentialCreate) && filteredWarehouses.length > 0 && (
-                                            <FormField label="Depósito" htmlFor="warehouse_id" span={6} error={getFieldError(errors, 'warehouse_id')}>
-                                                <EntityRelationField
-                                                    relationKey="warehouse"
-                                                    value={data.warehouse_id ?? ''}
-                                                    onChange={handleWarehouseChange}
-                                                    options={filteredWarehouses}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'warehouse_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {!hideWhenSingleOption(paymentMethods, showEssentialCreate) && paymentMethods.length > 0 && (
-                                            <FormField label="Forma de pagamento" htmlFor="payment_method_id" span={6} error={getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method')}>
-                                                <EntityRelationField
-                                                    relationKey="paymentMethod"
-                                                    value={data.payment_method_id || data.payment_method || ''}
-                                                    onChange={handlePaymentMethodChange}
-                                                    options={paymentMethods}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        <FormField label="Condição" htmlFor="payment_terms" span={6} error={getFieldError(errors, 'payment_terms')}>
-                                            <Select value={data.payment_terms ?? 'cash'} onChange={(e) => setData('payment_terms', e.target.value)}>
-                                                <option value="cash">À vista</option>
-                                                <option value="installments">Parcelado</option>
-                                            </Select>
-                                        </FormField>
-                                        {data.payment_terms === 'installments' && (
-                                            <FormField label="Parcelas" htmlFor="installments_count" span={6} error={getFieldError(errors, 'installments_count')}>
-                                                <TextInput type="number" min="2" className="block w-full" value={data.installments_count ?? 2} onChange={(e) => setData('installments_count', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                    </FormGrid>
-                                </FormSection>
-                            )}
-
-                            {documentType !== 'service_order' && (
-                            <FormAdvancedSection description="Opcionais e padrões (filial, canal, vendedor) — só altere se precisar.">
-                                <div className="space-y-4">
-                                    <FormGrid>
-                                        {!hideWhenSingleOption(branches, showEssentialCreate) && branches.length > 0 && (
-                                            <FormField label="Filial" htmlFor="branch_id" span={4} error={getFieldError(errors, 'branch_id')}>
-                                                <EntityRelationField
-                                                    relationKey="branch"
-                                                    value={data.branch_id ?? ''}
-                                                    onChange={handleBranchChange}
-                                                    options={branches}
-                                                    hasError={Boolean(getFieldError(errors, 'branch_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {!isQuotation && !hideWhenSingleOption(filteredWarehouses, showEssentialCreate) && filteredWarehouses.length > 0 && (
-                                            <FormField label="Depósito" htmlFor="warehouse_id" span={4} error={getFieldError(errors, 'warehouse_id')}>
-                                                <EntityRelationField
-                                                    relationKey="warehouse"
-                                                    value={data.warehouse_id ?? ''}
-                                                    onChange={handleWarehouseChange}
-                                                    options={filteredWarehouses}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'warehouse_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {documentType === 'service_order' && (
-                                            <FormField label="Tipo de O.S." span={4} error={getFieldError(errors, 'maintenance_type')}>
-                                                <Select
-                                                    value={data.maintenance_type ?? 'corrective'}
-                                                    onChange={(e) => setData('maintenance_type', e.target.value)}
-                                                    hasError={Boolean(getFieldError(errors, 'maintenance_type'))}
-                                                >
-                                                    {maintenanceTypeOptions.map((option) => (
-                                                        <option key={option.id} value={option.id}>{option.name}</option>
-                                                    ))}
-                                                </Select>
-                                            </FormField>
-                                        )}
-                                        {!hideWhenSingleOption(priceTables, showEssentialCreate) && priceTables.length > 0 && !isPurchaseFlow && (
-                                            <FormField label="Tabela de preço" htmlFor="price_table_id" span={4} error={getFieldError(errors, 'price_table_id')}>
-                                                <EntityRelationField
-                                                    relationKey="priceTable"
-                                                    value={data.price_table_id ?? ''}
-                                                    onChange={handlePriceTableChange}
-                                                    options={priceTables}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'price_table_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {!isPurchaseFlow && (
-                                            <FormField label="Vendedor" htmlFor="salesperson_id" span={5} error={getFieldError(errors, 'salesperson_id')}>
-                                                <SalespersonField
-                                                    value={data.salesperson_id ?? ''}
-                                                    onChange={(val) => setData('salesperson_id', val)}
-                                                    options={representatives}
-                                                    hasError={Boolean(getFieldError(errors, 'salesperson_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {documentType === 'sale' && (
-                                            <FormField label="Centro de custo" htmlFor="cost_center_id" span={4} error={getFieldError(errors, 'cost_center_id')}>
-                                                <EntityRelationField
-                                                    relationKey="costCenter"
-                                                    id="cost_center_id"
-                                                    value={data.cost_center_id ?? ''}
-                                                    onChange={(val) => setData('cost_center_id', val || '')}
-                                                    options={costCenters}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'cost_center_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {documentType !== 'service_order' && documentType !== 'sale' && !isPurchase && (
-                                            <FormField label={isPurchaseQuote ? 'Prazo de recebimento' : 'Validade'} htmlFor="valid_until" span={4} error={getFieldError(errors, 'valid_until')}>
-                                                <TextInput type="date" className="block w-full" value={data.valid_until ?? ''} onChange={(e) => setData('valid_until', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                        {!isPurchaseFlow && (
-                                            <FormField label="Canal de venda" htmlFor="sales_channel_id" span={8} error={getFieldError(errors, 'sales_channel_id')}>
-                                                <EntityRelationField
-                                                    relationKey="salesChannel"
-                                                    value={data.sales_channel_id ?? ''}
-                                                    onChange={(val) => setData('sales_channel_id', val || '')}
-                                                    options={salesChannels}
-                                                    allowEmpty
-                                                    hasError={Boolean(getFieldError(errors, 'sales_channel_id'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                    </FormGrid>
-                                </div>
-                            </FormAdvancedSection>
-                            )}
-                        </>
-                    ) : documentType === 'service_order' ? (
-                    <FormSection title="Atendimento" icon="clipboard-list" dataTourSection="dados" description="Cliente e o tipo do atendimento. Filial, canal e vendedor vêm na linha seguinte." collapsible={false}>
-                        <div className="space-y-4">
-                            <FormGrid>
-                                <FormField label="Cliente" htmlFor="partner_id" required span={6} error={getFieldError(errors, 'partner_id')}>
-                                    <EntityRelationField
-                                        relationKey={customerRelationKey}
-                                        value={data.partner_id ?? ''}
-                                        onChange={(val) => {
-                                            setData('partner_id', val);
-                                            onPartnerChange?.(val);
-                                        }}
-                                        onSelectOption={setPickedPartner}
-                                        options={partners}
-                                        allowEmpty
-                                        placeholder="Buscar cliente…"
-                                        numericValue
-                                        hasError={Boolean(getFieldError(errors, 'partner_id'))}
-                                    />
-                                </FormField>
-                                <FormField label="Tipo de O.S." span={3} error={getFieldError(errors, 'maintenance_type')}>
-                                    <Select
-                                        value={data.maintenance_type ?? 'corrective'}
-                                        onChange={(e) => setData('maintenance_type', e.target.value)}
-                                        hasError={Boolean(getFieldError(errors, 'maintenance_type'))}
-                                    >
-                                        {maintenanceTypeOptions.map((option) => (
-                                            <option key={option.id} value={option.id}>{option.name}</option>
-                                        ))}
-                                    </Select>
-                                </FormField>
-                            </FormGrid>
-                            <FormGrid>
-                                {branches.length > 0 && (
-                                    <FormField label="Filial" htmlFor="branch_id" span={4} error={getFieldError(errors, 'branch_id')}>
-                                        <EntityRelationField
-                                            relationKey="branch"
-                                            value={data.branch_id ?? ''}
-                                            onChange={handleBranchChange}
-                                            options={branches}
-                                            hasError={Boolean(getFieldError(errors, 'branch_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                <FormField label="Canal de venda" htmlFor="sales_channel_id" span={4} error={getFieldError(errors, 'sales_channel_id')}>
-                                    <EntityRelationField
-                                        relationKey="salesChannel"
-                                        value={data.sales_channel_id ?? ''}
-                                        onChange={(val) => setData('sales_channel_id', val || '')}
-                                        options={salesChannels}
-                                        allowEmpty
-                                        hasError={Boolean(getFieldError(errors, 'sales_channel_id'))}
-                                    />
-                                </FormField>
-                                <FormField label="Vendedor" htmlFor="salesperson_id" span={4} error={getFieldError(errors, 'salesperson_id')}>
-                                    <SalespersonField
-                                        value={data.salesperson_id ?? ''}
-                                        onChange={(val) => setData('salesperson_id', val)}
-                                        options={representatives}
-                                        hasError={Boolean(getFieldError(errors, 'salesperson_id'))}
-                                    />
-                                </FormField>
-                                {warehouses.length > 0 && (
-                                    <FormField label="Depósito" htmlFor="warehouse_id" span={6} error={getFieldError(errors, 'warehouse_id')}>
-                                        <EntityRelationField
-                                            relationKey="warehouse"
-                                            value={data.warehouse_id ?? ''}
-                                            onChange={handleWarehouseChange}
-                                            options={filteredWarehouses}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'warehouse_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                {priceTables.length > 0 && (
-                                    <FormField label="Tabela de preço" htmlFor="price_table_id" span={6} error={getFieldError(errors, 'price_table_id')}>
-                                        <EntityRelationField
-                                            relationKey="priceTable"
-                                            value={data.price_table_id ?? ''}
-                                            onChange={handlePriceTableChange}
-                                            options={priceTables}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'price_table_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                            </FormGrid>
-                        </div>
-                    </FormSection>
-                    ) : (
-                    <FormSection title="Dados gerais" icon="file-signature" dataTourSection="dados" description={generalSectionDescription(documentType, isPurchaseFlow)} collapsible={false}>
+                    <FormSection
+                        title={documentType === 'service_order' ? 'Atendimento' : 'Dados gerais'}
+                        icon={documentType === 'service_order' ? 'clipboard-list' : 'file-signature'}
+                        dataTourSection="dados"
+                        description={generalSectionDescription(documentType, isPurchaseFlow)}
+                        collapsible={false}
+                    >
                         <div className="space-y-4">
                             {sequencePreview ? (
                                 <p className="text-xs text-gray-500">
@@ -815,57 +666,10 @@ export default function CommercialDocumentForm({
                                 </p>
                             ) : null}
                             <FormGrid>
-                                {branches.length > 0 && (
-                                    <FormField label="Filial" htmlFor="branch_id" span={4} error={getFieldError(errors, 'branch_id')}>
-                                        <EntityRelationField
-                                            relationKey="branch"
-                                            value={data.branch_id ?? ''}
-                                            onChange={handleBranchChange}
-                                            options={branches}
-                                            hasError={Boolean(getFieldError(errors, 'branch_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                {warehouses.length > 0 && (
-                                    <FormField label="Depósito" htmlFor="warehouse_id" span={4} error={getFieldError(errors, 'warehouse_id')}>
-                                        <EntityRelationField
-                                            relationKey="warehouse"
-                                            value={data.warehouse_id ?? ''}
-                                            onChange={handleWarehouseChange}
-                                            options={filteredWarehouses}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'warehouse_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                {documentType === 'service_order' && (
-                                    <FormField label="Tipo de O.S." span={4} error={getFieldError(errors, 'maintenance_type')}>
-                                        <Select
-                                            value={data.maintenance_type ?? 'corrective'}
-                                            onChange={(e) => setData('maintenance_type', e.target.value)}
-                                            hasError={Boolean(getFieldError(errors, 'maintenance_type'))}
-                                        >
-                                            {maintenanceTypeOptions.map((option) => (
-                                                <option key={option.id} value={option.id}>{option.name}</option>
-                                            ))}
-                                        </Select>
-                                    </FormField>
-                                )}
-                                {priceTables.length > 0 && !isPurchaseFlow && (
-                                    <FormField label="Tabela de preço" htmlFor="price_table_id" span={4} error={getFieldError(errors, 'price_table_id')}>
-                                        <EntityRelationField
-                                            relationKey="priceTable"
-                                            value={data.price_table_id ?? ''}
-                                            onChange={handlePriceTableChange}
-                                            options={priceTables}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'price_table_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                <FormField label={isPurchaseFlow ? 'Fornecedor' : 'Cliente'} htmlFor="partner_id" required span={isPurchaseFlow ? 12 : 7} error={getFieldError(errors, 'partner_id')}>
+                                <FormField label={isPurchaseFlow ? 'Fornecedor' : 'Cliente'} htmlFor="partner_id" required span={partnerSpan} error={getFieldError(errors, 'partner_id')}>
                                     <EntityRelationField
                                         relationKey={customerRelationKey}
+                                        id="partner_id"
                                         value={data.partner_id ?? ''}
                                         onChange={(val) => {
                                             setData('partner_id', val);
@@ -873,13 +677,14 @@ export default function CommercialDocumentForm({
                                         }}
                                         onSelectOption={setPickedPartner}
                                         options={partners}
+                                        searchParams={isPurchaseFlow ? null : ACTIVE_PARTNERS_ONLY}
                                         allowEmpty
                                         placeholder={isPurchaseFlow ? 'Buscar fornecedor…' : 'Buscar cliente…'}
                                         numericValue
                                         hasError={Boolean(getFieldError(errors, 'partner_id'))}
                                     />
                                 </FormField>
-                                {!isPurchaseFlow && (
+                                {showSalespersonInMain && (
                                     <FormField label="Vendedor" htmlFor="salesperson_id" span={5} error={getFieldError(errors, 'salesperson_id')}>
                                         <SalespersonField
                                             value={data.salesperson_id ?? ''}
@@ -889,40 +694,20 @@ export default function CommercialDocumentForm({
                                         />
                                     </FormField>
                                 )}
-                                {documentType === 'sale' && (
-                                    <FormField label="Centro de custo" htmlFor="cost_center_id" span={4} error={getFieldError(errors, 'cost_center_id')}>
-                                        <EntityRelationField
-                                            relationKey="costCenter"
-                                            id="cost_center_id"
-                                            value={data.cost_center_id ?? ''}
-                                            onChange={(val) => setData('cost_center_id', val || '')}
-                                            options={costCenters}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'cost_center_id'))}
-                                        />
-                                    </FormField>
-                                )}
-                                {documentType !== 'service_order' && documentType !== 'sale' && !isPurchase && (
-                                    <FormField label={isPurchaseQuote ? 'Prazo de recebimento' : 'Validade'} htmlFor="valid_until" span={4} error={getFieldError(errors, 'valid_until')}>
-                                        <TextInput type="date" className="block w-full" value={data.valid_until ?? ''} onChange={(e) => setData('valid_until', e.target.value)} />
-                                    </FormField>
-                                )}
-                                {!isPurchaseFlow && (
-                                    <FormField label="Canal de venda" htmlFor="sales_channel_id" span={documentType === 'service_order' ? 7 : 8} error={getFieldError(errors, 'sales_channel_id')}>
-                                        <EntityRelationField
-                                            relationKey="salesChannel"
-                                            value={data.sales_channel_id ?? ''}
-                                            onChange={(val) => setData('sales_channel_id', val || '')}
-                                            options={salesChannels}
-                                            allowEmpty
-                                            hasError={Boolean(getFieldError(errors, 'sales_channel_id'))}
-                                        />
-                                    </FormField>
+                                {essentialCompanion}
+                                {isRentalDocument && (
+                                    <>
+                                        <FormField label="Início" htmlFor="start_date" span={3} error={getFieldError(errors, 'start_date')}>
+                                            <TextInput type="date" id="start_date" className="block w-full" value={data.start_date ?? ''} onChange={(e) => setData('start_date', e.target.value)} />
+                                        </FormField>
+                                        <FormField label="Fim" htmlFor="end_date" span={3} error={getFieldError(errors, 'end_date')}>
+                                            <TextInput type="date" id="end_date" className="block w-full" value={data.end_date ?? ''} onChange={(e) => setData('end_date', e.target.value)} />
+                                        </FormField>
+                                    </>
                                 )}
                             </FormGrid>
                         </div>
                     </FormSection>
-                    )}
 
                     {middleSections}
 
@@ -1070,6 +855,15 @@ export default function CommercialDocumentForm({
                                         return;
                                     }
 
+                                    if (field === 'asset_id') {
+                                        // QA2-COM-044: o bem da frota é uma unidade; sem bem, a linha volta ao estoque de venda.
+                                        updateItems(mergeItems(patchItemList(productItems, index, {
+                                            asset_id: value || '',
+                                            ...(value ? { quantity: 1 } : {}),
+                                        }), serviceItems));
+                                        return;
+                                    }
+
                                     updateItems(mergeItems(patchItemList(productItems, index, { [field]: value }), serviceItems));
                                 }}
                             />
@@ -1111,47 +905,88 @@ export default function CommercialDocumentForm({
                         )}
                     </FormSection>
 
-                    {showEssentialCreate && documentType === 'service_order' && (
-                        <FormAdvancedSection description="Situação, prazos, laudo e técnicos. A entrada já é agora e a saída prevista é daqui a 7 dias.">
-                            <div className="space-y-4">
-                                {advancedExtras}
-                                {showServiceOrderStockFields && (
-                                    <FormSection title="Depósito e preços" icon="warehouse" collapsible={false}>
-                                        <FormGrid>
-                                            {showServiceOrderWarehouse && (
-                                                <FormField label="Depósito" htmlFor="warehouse_id" span={6} error={getFieldError(errors, 'warehouse_id')}>
-                                                    <EntityRelationField
-                                                        relationKey="warehouse"
-                                                        value={data.warehouse_id ?? ''}
-                                                        onChange={handleWarehouseChange}
-                                                        options={filteredWarehouses}
-                                                        allowEmpty
-                                                        hasError={Boolean(getFieldError(errors, 'warehouse_id'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                            {showServiceOrderPriceTable && (
-                                                <FormField label="Tabela de preço" htmlFor="price_table_id" span={6} error={getFieldError(errors, 'price_table_id')}>
-                                                    <EntityRelationField
-                                                        relationKey="priceTable"
-                                                        value={data.price_table_id ?? ''}
-                                                        onChange={handlePriceTableChange}
-                                                        options={priceTables}
-                                                        allowEmpty
-                                                        hasError={Boolean(getFieldError(errors, 'price_table_id'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                        </FormGrid>
-                                    </FormSection>
-                                )}
-                            </div>
-                        </FormAdvancedSection>
-                    )}
-
                     {afterItemsSections}
 
-                    <FormSection title="Transporte e entrega" icon="truck" dataTourSection="entrega" description="Transportadora e endereço. O frete é informado no resumo." defaultOpen={false}>
+                    {detailSections}
+
+                    {showPaymentSection && (
+                        <FormDetailSection
+                            title={isQuotation ? 'Pagamento da venda' : 'Pagamento'}
+                            icon="credit-card"
+                            dataTourSection="financeiro"
+                            persistKey={`commercial:${documentType}:payment`}
+                            errors={errors}
+                            fields={['payment_method_id', 'payment_method', 'payment_terms', 'installments_count', 'payments']}
+                            description={isQuotation ? 'Opcional no orçamento. Na conversão a forma de pagamento da venda passa a ser obrigatória.' : undefined}
+                            summary={[
+                                optionLabel(paymentMethods, data.payment_method_id || data.payment_method),
+                                data.payment_terms === 'installments'
+                                    ? `Parcelado em ${data.installments_count || 2}x`
+                                    : 'À vista',
+                            ]}
+                        >
+                            <FormGrid>
+                                <FormField label="Forma de pagamento" htmlFor="payment_method_id" span={6} error={getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method')}>
+                                    <EntityRelationField
+                                        relationKey="paymentMethod"
+                                        id="payment_method_id"
+                                        value={data.payment_method_id || data.payment_method || ''}
+                                        onChange={handlePaymentMethodChange}
+                                        options={paymentMethods}
+                                        allowEmpty
+                                        hasError={Boolean(getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method'))}
+                                    />
+                                </FormField>
+                                <FormField label="Condição" htmlFor="payment_terms" span={3} error={getFieldError(errors, 'payment_terms')}>
+                                    <Select id="payment_terms" value={data.payment_terms ?? 'cash'} onChange={(e) => setData('payment_terms', e.target.value)}>
+                                        <option value="cash">À vista</option>
+                                        <option value="installments">Parcelado</option>
+                                    </Select>
+                                </FormField>
+                                {data.payment_terms === 'installments' && (
+                                    <FormField label="Parcelas" htmlFor="installments_count" span={3} error={getFieldError(errors, 'installments_count')}>
+                                        <TextInput type="number" id="installments_count" min="2" className="block w-full" value={data.installments_count ?? 2} onChange={(e) => setData('installments_count', e.target.value)} />
+                                    </FormField>
+                                )}
+                            </FormGrid>
+                            {isPurchase && data.payment_terms === 'installments' && (
+                                <div className="mt-4">
+                                    <PurchaseInstallmentsEditor
+                                        payments={data.payments ?? []}
+                                        paymentMethods={paymentMethods}
+                                        errors={errors}
+                                        onChange={(payments) => setData('payments', payments)}
+                                    />
+                                </div>
+                            )}
+                        </FormDetailSection>
+                    )}
+
+                    {isQuotation && hasRentalItems && (
+                        <QuotationRentalFields
+                            data={data}
+                            setData={setData}
+                            errors={errors}
+                            paymentMethods={paymentMethods}
+                            costCenters={costCenters}
+                            chartOfAccounts={chartOfAccounts}
+                        />
+                    )}
+
+                    <FormDetailSection
+                        title={isPurchaseFlow ? 'Transporte e recebimento' : 'Transporte e entrega'}
+                        icon="truck"
+                        dataTourSection="entrega"
+                        persistKey={`commercial:${documentType}:delivery`}
+                        errors={errors}
+                        fields={['due_at', 'carrier_id', 'delivery_address', 'inform_delivery_address']}
+                        description="Transportadora e endereço. O frete é informado no resumo."
+                        summary={[
+                            documentType === 'sale' && data.due_at ? { label: 'Prazo', value: formatDateTime(data.due_at) } : null,
+                            { label: 'Transportadora', value: optionLabel(carriers, data.carrier_id) },
+                            data.inform_delivery_address && data.delivery_address ? 'Endereço informado' : null,
+                        ]}
+                    >
                         <FormGrid>
                             {documentType === 'sale' && (
                                 <FormField label="Prazo de entrega" htmlFor="due_at" span={4} error={getFieldError(errors, 'due_at')}>
@@ -1161,6 +996,7 @@ export default function CommercialDocumentForm({
                             <FormField label="Transportadora" htmlFor="carrier_id" span={12} error={getFieldError(errors, 'carrier_id')}>
                                 <EntityRelationField
                                     relationKey="carrier"
+                                    id="carrier_id"
                                     value={data.carrier_id ?? ''}
                                     onChange={(val) => setData('carrier_id', val)}
                                     options={carriers}
@@ -1181,70 +1017,122 @@ export default function CommercialDocumentForm({
                                 </FormField>
                             )}
                         </FormGrid>
-                    </FormSection>
+                    </FormDetailSection>
 
-                    {isQuotation && hasRentalItems && (
-                        <QuotationRentalFields
-                            data={data}
-                            setData={setData}
+                    {showCommercialDetails && (
+                        <FormDetailSection
+                            title={isPurchaseFlow ? 'Prazos' : 'Comercial'}
+                            icon={isPurchaseFlow ? 'calendar-days' : 'handshake'}
+                            dataTourSection="comercial"
+                            persistKey={`commercial:${documentType}:commercial`}
                             errors={errors}
-                            paymentMethods={paymentMethods}
-                            costCenters={costCenters}
-                            chartOfAccounts={chartOfAccounts}
-                        />
-                    )}
-
-                    {(!isQuotation || (quotationBreakdown?.sale + quotationBreakdown?.service) > 0) && !(showEssentialCreate && isQuotation) && (
-                    <FormSection
-                        title={isQuotation ? 'Pagamento da venda' : 'Pagamento'}
-                        icon="credit-card"
-                        dataTourSection="financeiro"
-                        description={isQuotation ? 'Opcional no orçamento. Na conversão a forma de pagamento da venda passa a ser obrigatória.' : undefined}
-                        defaultOpen={showEssentialCreate ? false : undefined}
-                    >
-                        <FormGrid>
-                            <FormField label="Forma de pagamento" htmlFor="payment_method_id" span={6} error={getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method')}>
-                                <EntityRelationField
-                                    relationKey="paymentMethod"
-                                    value={data.payment_method_id || data.payment_method || ''}
-                                    onChange={handlePaymentMethodChange}
-                                    options={paymentMethods}
-                                    allowEmpty
-                                    hasError={Boolean(getFieldError(errors, 'payment_method_id') ?? getFieldError(errors, 'payment_method'))}
-                                />
-                            </FormField>
-                            <FormField label="Condição" htmlFor="payment_terms" span={3} error={getFieldError(errors, 'payment_terms')}>
-                                <Select value={data.payment_terms ?? 'cash'} onChange={(e) => setData('payment_terms', e.target.value)}>
-                                    <option value="cash">À vista</option>
-                                    <option value="installments">Parcelado</option>
-                                </Select>
-                            </FormField>
-                            {data.payment_terms === 'installments' && (
-                                <FormField label="Parcelas" htmlFor="installments_count" span={3} error={getFieldError(errors, 'installments_count')}>
-                                    <TextInput type="number" min="2" className="block w-full" value={data.installments_count ?? 2} onChange={(e) => setData('installments_count', e.target.value)} />
-                                </FormField>
-                            )}
-                        </FormGrid>
-                        {isPurchase && data.payment_terms === 'installments' && (
-                            <div className="mt-4">
-                                <PurchaseInstallmentsEditor
-                                    payments={data.payments ?? []}
-                                    paymentMethods={paymentMethods}
-                                    errors={errors}
-                                    onChange={(payments) => setData('payments', payments)}
-                                />
-                            </div>
-                        )}
-                    </FormSection>
+                            fields={['sales_channel_id', 'cost_center_id', 'valid_until', 'salesperson_id']}
+                            summary={[
+                                !showSalespersonInMain && !isPurchaseFlow ? { label: 'Vendedor', value: salespersonName } : null,
+                                !isPurchaseFlow ? { label: 'Canal', value: salesChannelName } : null,
+                                documentType === 'sale' ? { label: 'Centro de custo', value: optionLabel(costCenters, data.cost_center_id) } : null,
+                                showValidUntil ? { label: isPurchaseQuote ? 'Recebimento até' : 'Validade', value: data.valid_until ? formatDate(data.valid_until) : null } : null,
+                            ]}
+                        >
+                            <FormGrid>
+                                {!showSalespersonInMain && !isPurchaseFlow && (
+                                    <FormField label="Vendedor" htmlFor="salesperson_id" span={6} error={getFieldError(errors, 'salesperson_id')}>
+                                        <SalespersonField
+                                            value={data.salesperson_id ?? ''}
+                                            onChange={(val) => setData('salesperson_id', val)}
+                                            options={representatives}
+                                            hasError={Boolean(getFieldError(errors, 'salesperson_id'))}
+                                        />
+                                    </FormField>
+                                )}
+                                {!isPurchaseFlow && (
+                                    <FormField label="Canal de venda" htmlFor="sales_channel_id" span={6} error={getFieldError(errors, 'sales_channel_id')}>
+                                        <EntityRelationField
+                                            relationKey="salesChannel"
+                                            id="sales_channel_id"
+                                            value={data.sales_channel_id ?? ''}
+                                            onChange={(val) => setData('sales_channel_id', val || '')}
+                                            options={salesChannels}
+                                            allowEmpty
+                                            hasError={Boolean(getFieldError(errors, 'sales_channel_id'))}
+                                        />
+                                    </FormField>
+                                )}
+                                {documentType === 'sale' && (
+                                    <FormField label="Centro de custo" htmlFor="cost_center_id" span={6} error={getFieldError(errors, 'cost_center_id')}>
+                                        <EntityRelationField
+                                            relationKey="costCenter"
+                                            id="cost_center_id"
+                                            value={data.cost_center_id ?? ''}
+                                            onChange={(val) => setData('cost_center_id', val || '')}
+                                            options={costCenters}
+                                            allowEmpty
+                                            hasError={Boolean(getFieldError(errors, 'cost_center_id'))}
+                                        />
+                                    </FormField>
+                                )}
+                                {showValidUntil && (
+                                    <FormField label={isPurchaseQuote ? 'Prazo de recebimento' : 'Validade'} htmlFor="valid_until" span={6} error={getFieldError(errors, 'valid_until')}>
+                                        <TextInput type="date" id="valid_until" className="block w-full" value={data.valid_until ?? ''} onChange={(e) => setData('valid_until', e.target.value)} />
+                                    </FormField>
+                                )}
+                            </FormGrid>
+                        </FormDetailSection>
                     )}
 
                     {documentType !== 'service_order' && !isPurchaseFlow && (
-                        <FormSection title="Compra pública" icon="landmark" description="Empenho e dados da administração pública (RN-FAT-44)." defaultOpen={false}>
+                        <FormDetailSection
+                            title="Compra pública"
+                            icon="landmark"
+                            persistKey={`commercial:${documentType}:public`}
+                            errors={errors}
+                            fields={['commitment_number', 'public_contract_number', 'public_process_number', 'purchase_order_number']}
+                            description="Empenho e dados da administração pública (RN-FAT-44)."
+                            emptySummary="Só para vendas a órgãos públicos"
+                            summary={[
+                                { label: 'Empenho', value: data.commitment_number },
+                                { label: 'Contrato', value: data.public_contract_number },
+                            ]}
+                        >
                             <PublicPurchaseFields data={data} setData={setData} errors={errors} />
-                        </FormSection>
+                        </FormDetailSection>
                     )}
 
-                    <FormSection title="Anexos" icon="paperclip" defaultOpen={false}>
+                    {issueDetailSection}
+
+                    <FormDetailSection
+                        title="Observações"
+                        icon="comment"
+                        dataTourSection="observacoes"
+                        persistKey={`commercial:${documentType}:notes`}
+                        errors={errors}
+                        fields={['intro_text', 'notes', 'internal_notes']}
+                        summary={[
+                            data.intro_text ? 'Condições comerciais' : null,
+                            data.notes ? 'Para o cliente' : null,
+                            data.internal_notes ? 'Internas' : null,
+                        ]}
+                    >
+                        <div className="space-y-4">
+                            <FormField label="Introdução / condições comerciais" span={12} error={getFieldError(errors, 'intro_text')}>
+                                <textarea rows={3} value={data.intro_text ?? ''} onChange={(e) => setData('intro_text', e.target.value)} className={textareaClasses} />
+                            </FormField>
+                            <FormField label="Visíveis ao cliente" htmlFor="notes" span={12} error={getFieldError(errors, 'notes')}>
+                                <textarea id="notes" rows={3} value={data.notes ?? ''} onChange={(e) => setData('notes', e.target.value)} className={textareaClasses} />
+                            </FormField>
+                            <FormField label="Internas" htmlFor="internal_notes" hint="Não aparecem no documento enviado ao cliente." span={12} error={getFieldError(errors, 'internal_notes')}>
+                                <textarea id="internal_notes" rows={3} value={data.internal_notes ?? ''} onChange={(e) => setData('internal_notes', e.target.value)} className={textareaClasses} />
+                            </FormField>
+                        </div>
+                    </FormDetailSection>
+
+                    <FormDetailSection
+                        title="Anexos"
+                        icon="paperclip"
+                        persistKey={`commercial:${documentType}:attachments`}
+                        summary={attachments.length > 0 ? `${attachments.length} ${attachments.length === 1 ? 'anexo' : 'anexos'}` : []}
+                        emptySummary={documentId ? 'Nenhum anexo' : 'Disponível depois de salvar'}
+                    >
                         <AttachmentManager
                             attachments={attachments}
                             storeRoute="commercial.documents.attachments.store"
@@ -1255,21 +1143,7 @@ export default function CommercialDocumentForm({
                             disabledMessage={`Salve ${attachmentSaveLabel(documentType, isPurchaseFlow)} para enviar anexos.`}
                             emptyMessage="Nenhum anexo enviado."
                         />
-                    </FormSection>
-
-                    <FormSection title="Observações" icon="comment" dataTourSection="observacoes" defaultOpen={false}>
-                        <div className="space-y-4">
-                            <FormField label="Introdução / condições comerciais" span={12} error={getFieldError(errors, 'intro_text')}>
-                                <textarea rows={3} value={data.intro_text ?? ''} onChange={(e) => setData('intro_text', e.target.value)} className={textareaClasses} />
-                            </FormField>
-                            <FormField label="Visíveis ao cliente" htmlFor="notes" span={12} error={getFieldError(errors, 'notes')}>
-                                <textarea rows={3} value={data.notes ?? ''} onChange={(e) => setData('notes', e.target.value)} className={textareaClasses} />
-                            </FormField>
-                            <FormField label="Internas" htmlFor="internal_notes" hint="Não aparecem no documento enviado ao cliente." span={12} error={getFieldError(errors, 'internal_notes')}>
-                                <textarea rows={3} value={data.internal_notes ?? ''} onChange={(e) => setData('internal_notes', e.target.value)} className={textareaClasses} />
-                            </FormField>
-                        </div>
-                    </FormSection>
+                    </FormDetailSection>
                 </div>
 
                 <aside className="hidden lg:sticky lg:top-0 lg:block">{summary}</aside>
@@ -1341,6 +1215,7 @@ function OrderSummary({
     lines,
     subtotal,
     discount,
+    discountError = null,
     freight,
     taxAmount = null,
     includeTaxesInTotal = false,
@@ -1387,9 +1262,19 @@ function OrderSummary({
                 <div className="flex items-center justify-between gap-3">
                     <span className="text-gray-500 dark:text-gray-400">Desconto</span>
                     <div className="w-32">
-                        <CurrencyInput className="block w-full" value={discount} onChange={(e) => onDiscountChange(e.target.value)} aria-label="Desconto" />
+                        <CurrencyInput
+                            className="block w-full"
+                            value={discount}
+                            onChange={(e) => onDiscountChange(e.target.value)}
+                            aria-label="Desconto"
+                            aria-invalid={discountError ? true : undefined}
+                            hasError={Boolean(discountError)}
+                        />
                     </div>
                 </div>
+                {discountError ? (
+                    <p className="text-xs text-red-600 dark:text-red-400" role="alert" data-testid="summary-discount-error">{discountError}</p>
+                ) : null}
                 <div className="flex items-center justify-between gap-3">
                     <span className="text-gray-500 dark:text-gray-400">Frete</span>
                     <div className="w-32">
@@ -1536,8 +1421,9 @@ function ItemTable({
                 <SecondaryButton type="button" icon="plus" onClick={onAdd}>{addLabel}</SecondaryButton>
             </div>
 
-            {getFieldError(errors, 'items') ? (
-                <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">{getFieldError(errors, 'items')}</p>
+            {/* QA2-X-024: o erro geral dos itens aparece uma vez só (na primeira tabela), não sob "Serviços". */}
+            {indexOffset === 0 && getFieldError(errors, 'items') ? (
+                <p role="alert" data-field-error="true" className="mb-2 text-sm text-red-600 dark:text-red-400">{getFieldError(errors, 'items')}</p>
             ) : null}
 
             {items.length === 0 ? (
@@ -1580,6 +1466,14 @@ function ItemTable({
                                                 {getFieldError(errors, `items.${indexOffset + index}.product_id`)}
                                             </p>
                                         ) : null}
+                                        {documentType === 'sale' ? (
+                                            <FleetAssetSelect
+                                                item={item}
+                                                assets={stockPositions[item.product_id]?.fleet_assets ?? []}
+                                                error={getFieldError(errors, `items.${indexOffset + index}.asset_id`)}
+                                                onChange={(value) => onChange(index, 'asset_id', value)}
+                                            />
+                                        ) : null}
                                     </td>
                                     {showIntent ? (
                                         <td className="py-2.5 pr-3 align-middle">
@@ -1603,8 +1497,16 @@ function ItemTable({
                                             className="ml-auto block w-20 text-right"
                                             value={item.quantity}
                                             aria-label="Quantidade"
+                                            disabled={Boolean(item.asset_id)}
+                                            hasError={Boolean(getFieldError(errors, `items.${indexOffset + index}.quantity`))}
                                             onChange={(e) => onChange(index, 'quantity', e.target.value)}
                                         />
+                                        {/* QA2-X-012: unidade inteira recusa quantidade fracionada; a mensagem fica na linha. */}
+                                        {getFieldError(errors, `items.${indexOffset + index}.quantity`) ? (
+                                            <p role="alert" data-item-quantity-error="true" className="mt-1 max-w-[12rem] text-left text-xs text-red-600 dark:text-red-400">
+                                                {getFieldError(errors, `items.${indexOffset + index}.quantity`)}
+                                            </p>
+                                        ) : null}
                                     </td>
                                     <td className="py-2.5 pr-3 align-middle text-right">
                                         <CurrencyInput
@@ -1633,6 +1535,49 @@ function ItemTable({
                     </table>
                 </div>
             )}
+        </div>
+    );
+}
+
+/**
+ * QA2-COM-044: venda de produto com frota escolhe o bem que sai (quantidade 1). Sem bem, a linha sai do estoque de venda.
+ */
+function FleetAssetSelect({ item, assets = [], error = null, onChange }) {
+    const selected = item.asset_id ? String(item.asset_id) : '';
+    const options = selected && !assets.some((asset) => String(asset.id) === selected)
+        ? [{ id: selected, label: 'Bem selecionado' }, ...assets]
+        : assets;
+    const selectedAsset = assets.find((asset) => String(asset.id) === selected) ?? null;
+
+    if (options.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="mt-1.5" data-fleet-asset-select="true">
+            <Select
+                aria-label="Bem da frota"
+                value={selected}
+                onChange={(e) => onChange(e.target.value)}
+                className="text-xs"
+            >
+                <option value="">Do estoque de venda (sem bem da frota)</option>
+                {options.map((asset) => (
+                    <option
+                        key={asset.id}
+                        value={asset.id}
+                        disabled={asset.committed && String(asset.id) !== selected}
+                        title={asset.commitment_message ?? undefined}
+                    >
+                        Bem da frota: {asset.label}{asset.committed ? ' — comprometido com locação' : ''}
+                    </option>
+                ))}
+            </Select>
+            {/* QA2-X-024: a recusa da venda do bem aparece na linha (e o formulário rola até ela). */}
+            {error ? <p role="alert" data-field-error="true" className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p> : null}
+            {!error && selectedAsset?.committed ? (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{selectedAsset.commitment_message}</p>
+            ) : null}
         </div>
     );
 }

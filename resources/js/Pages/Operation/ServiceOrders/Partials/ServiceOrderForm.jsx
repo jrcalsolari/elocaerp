@@ -1,5 +1,7 @@
 import CommercialDocumentForm from '@/Pages/Commercial/Partials/CommercialDocumentForm';
-import { toCalendarDateInput } from '@/utils/datetime';
+import { formatDateTime, toCalendarDateInput } from '@/utils/datetime';
+import { optionLabel } from '@/utils/formSummary';
+import { formatMoney } from '@/utils/money';
 import EntityRelationField from '@/Components/Form/EntityRelationField';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
@@ -8,7 +10,7 @@ import Select from '@/Components/Form/Select';
 import TextInput from '@/Components/TextInput';
 import ToggleSwitch from '@/Components/Form/ToggleSwitch';
 import CurrencyInput from '@/Components/Form/CurrencyInput';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import SecondaryButton from '@/Components/SecondaryButton';
 import { textareaClasses } from '@/config/formClasses';
 import { resolveInitialPartnerId } from '@/utils/commercialCreateDefaults';
@@ -232,7 +234,18 @@ function ServiceOrderFieldSection({
     }
 
     return (
-        <FormSection title="Campo — visitas e SLA" icon="map-location-dot" collapsible>
+        <FormDetailSection
+            title="Visita em campo"
+            icon="map-location-dot"
+            persistKey="service-order:field"
+            errors={errors}
+            fields={['field_activity_type_id', 'sla_policy_id', 'partner_address_id']}
+            summary={[
+                { label: 'Atividade', value: optionLabel(fieldActivityTypes, data.field_activity_type_id) },
+                { label: 'SLA', value: optionLabel(slaPolicyOptions, data.sla_policy_id) },
+                { label: 'Endereço', value: optionLabel(partnerAddresses, data.partner_address_id, { labelKey: 'label' }) },
+            ]}
+        >
             <FormGrid>
                 {fieldActivityTypes.length > 0 && (
                     <FormField label="Tipo de atividade" span={6} error={errors.field_activity_type_id}>
@@ -264,7 +277,7 @@ function ServiceOrderFieldSection({
                     label="Endereço do atendimento"
                     span={12}
                     error={errors.partner_address_id}
-                    hint={!data.partner_id ? 'Selecione o cliente em Dados gerais.' : undefined}
+                    hint={!data.partner_id ? 'Selecione o cliente no atendimento.' : undefined}
                 >
                     <Select
                         value={data.partner_address_id ?? ''}
@@ -282,7 +295,7 @@ function ServiceOrderFieldSection({
                     </Select>
                 </FormField>
             </FormGrid>
-        </FormSection>
+        </FormDetailSection>
     );
 }
 
@@ -297,8 +310,7 @@ function ServiceOrderContextSections({
     assets = [],
     fieldActivityTypes = [],
     slaPolicyOptions = [],
-    essentialCreate = false,
-    render = null,
+    render,
 }) {
     const [rentals, setRentals] = useState([]);
     const [rentalEquipment, setRentalEquipment] = useState([]);
@@ -758,97 +770,60 @@ function ServiceOrderContextSections({
         </div>
     );
 
-    if (essentialCreate) {
-        const equipment = (
-            <FormSection title="Equipamento" icon="screwdriver-wrench" collapsible={false} description="Uma origem só: item alugado, bem do estoque ou equipamento de terceiro. Laudo fica no modo avançado.">
-                <div className="space-y-4">
-                    {equipmentSourceSwitcher}
-                    {rentalContractField}
-                    {(data.equipments ?? []).map((item, index) => renderEquipmentBlock(index, item, { compact: true }))}
-                    <SecondaryButton type="button" onClick={() => setData('equipments', [...(data.equipments ?? []), emptyEquipment()])}>
-                        Adicionar equipamento
-                    </SecondaryButton>
-                </div>
-            </FormSection>
-        );
-
-        const advanced = (
+    const equipment = (
+        <FormSection
+            title="Equipamento"
+            icon="screwdriver-wrench"
+            collapsible={false}
+            description="Uma origem só: item alugado, bem do estoque ou equipamento de terceiro. O laudo vem depois dos serviços."
+        >
             <div className="space-y-4">
-                <FormSection title="Situação e prazos" icon="clock" collapsible={false}>
-                    {statusPriorityCenterFields}
-                </FormSection>
-                <FormSection title="Laudo" icon="file-lines" collapsible={false}>
-                    <div className="space-y-4">
-                        {(data.equipments ?? []).map((item, index) => renderEquipmentBlock(index, item, { extrasOnly: true }))}
-                    </div>
-                </FormSection>
-                <FormSection title="Responsáveis — técnicos" icon="user-gear" collapsible={false}>
-                    {techniciansSection}
-                </FormSection>
+                {equipmentSourceSwitcher}
+                {rentalContractField}
+                {(data.equipments ?? []).map((item, index) => renderEquipmentBlock(index, item, { compact: true }))}
+                <SecondaryButton type="button" onClick={() => setData('equipments', [...(data.equipments ?? []), emptyEquipment()])}>
+                    Adicionar equipamento
+                </SecondaryButton>
             </div>
-        );
+        </FormSection>
+    );
 
-        if (render) {
-            return render({ equipment, advanced });
-        }
+    const technicianNames = (data.technician_ids ?? [])
+        .map((technicianId) => optionLabel(technicians, technicianId))
+        .filter(Boolean);
+    const statusLabel = statusOptions.find((option) => String(option.value) === String(data.status))?.label;
+    const hasReport = (data.equipments ?? []).some((item) =>
+        ['conditions', 'accessories', 'solution', 'report', 'terms'].some((field) => String(item?.[field] ?? '').trim() !== ''),
+    );
 
-        return (
-            <>
-                {equipment}
-                <FormAdvancedSection description="Situação, prazos, laudo e técnicos.">
-                    {advanced}
-                </FormAdvancedSection>
-            </>
-        );
-    }
-
-    return (
+    const details = (
         <>
-            <FormSection title="Dados da O.S." icon="clipboard-list" collapsible={false}>
-                <FormGrid>
-                    <FormField label="Situação" span={3} error={errors.status}>
-                        <Select value={data.status ?? 'open'} onChange={(e) => setData('status', e.target.value)}>
-                            {statusOptions.map((option) => (
-                                <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                        </Select>
-                    </FormField>
-                    <FormField label="Entrada" span={3} error={errors.entry_at}>
-                        <TextInput type="datetime-local" className="block w-full" value={data.entry_at ?? ''} onChange={(e) => setData('entry_at', e.target.value)} />
-                    </FormField>
-                    <FormField label="Saída prevista" span={3} error={errors.due_at} required>
-                        <TextInput type="datetime-local" className="block w-full" value={data.due_at ?? ''} onChange={(e) => setData('due_at', e.target.value)} />
-                    </FormField>
-                    <FormField label="Prioridade" span={3} error={errors.priority}>
-                        <Select value={data.priority ?? ''} onChange={(e) => setData('priority', e.target.value)}>
-                            <option value="">Selecione</option>
-                            {priorityOptions.map((option) => (
-                                <option key={option.id} value={option.id}>{option.name}</option>
-                            ))}
-                        </Select>
-                    </FormField>
-                    <FormField label="Centro de custo" span={12} error={errors.cost_center_id}>
-                        <EntityRelationField
-                            relationKey="costCenter"
-                            value={data.cost_center_id ?? ''}
-                            onChange={(val) => setData('cost_center_id', val || '')}
-                            options={costCenters}
-                            allowEmpty
-                        />
-                    </FormField>
-                </FormGrid>
-            </FormSection>
+            <FormDetailSection
+                title="Técnicos"
+                icon="user-gear"
+                persistKey="service-order:technicians"
+                errors={errors}
+                fields={['technician_ids']}
+                summary={technicianNames.length > 0 ? technicianNames.join(', ') : []}
+                emptySummary="Nenhum técnico"
+            >
+                {techniciansSection}
+            </FormDetailSection>
 
-            <FormSection title="Equipamento" icon="screwdriver-wrench" collapsible={false}>
-                <div className="space-y-4">
-                    {equipmentSourceSwitcher}
-                    {rentalContractField}
-                    {(data.equipments ?? []).map((equipment, index) => renderEquipmentBlock(index, equipment))}
-                    <SecondaryButton type="button" onClick={() => setData('equipments', [...(data.equipments ?? []), emptyEquipment()])}>
-                        Adicionar equipamento
-                    </SecondaryButton>
-                </div>
-            </FormSection>
+            <FormDetailSection
+                title="Situação e prazos"
+                icon="clock"
+                persistKey="service-order:schedule"
+                errors={errors}
+                fields={['status', 'entry_at', 'due_at', 'cost_center_id']}
+                summary={[
+                    statusLabel,
+                    data.due_at ? { label: 'Saída prevista', value: formatDateTime(data.due_at) } : null,
+                    { label: 'Centro de custo', value: optionLabel(costCenters, data.cost_center_id) },
+                ]}
+            >
+                {statusPriorityCenterFields}
+            </FormDetailSection>
 
             <ServiceOrderFieldSection
                 data={data}
@@ -858,16 +833,63 @@ function ServiceOrderContextSections({
                 slaPolicyOptions={slaPolicyOptions}
             />
 
-            <FormSection title="Responsáveis — técnicos" icon="user-gear" collapsible={false}>
-                {techniciansSection}
-            </FormSection>
+            <FormDetailSection
+                title="Laudo"
+                icon="file-lines"
+                persistKey="service-order:report"
+                errors={errors}
+                fields={['equipments']}
+                summary={hasReport ? 'Preenchido' : []}
+                emptySummary="Condições, acessórios, solução e termos"
+            >
+                <div className="space-y-4">
+                    {(data.equipments ?? []).map((item, index) => renderEquipmentBlock(index, item, { extrasOnly: true }))}
+                </div>
+            </FormDetailSection>
+        </>
+    );
+
+    return render({ equipment, details });
+}
+
+function ServiceOrderTypePriorityFields({ data, setData, errors, maintenanceTypeOptions = [], priorityOptions = [] }) {
+    return (
+        <>
+            <FormField label="Tipo de O.S." htmlFor="maintenance_type" span={3} error={errors.maintenance_type}>
+                <Select
+                    id="maintenance_type"
+                    value={data.maintenance_type ?? 'corrective'}
+                    onChange={(e) => setData('maintenance_type', e.target.value)}
+                >
+                    {maintenanceTypeOptions.map((option) => (
+                        <option key={option.id} value={option.id}>{option.name}</option>
+                    ))}
+                </Select>
+            </FormField>
+            <FormField label="Prioridade" htmlFor="priority" span={3} error={errors.priority}>
+                <Select id="priority" value={data.priority || 'medium'} onChange={(e) => setData('priority', e.target.value)}>
+                    {priorityOptions.map((option) => (
+                        <option key={option.id} value={option.id}>{option.name}</option>
+                    ))}
+                </Select>
+            </FormField>
         </>
     );
 }
 
-function ServiceOrderTotalsSection({ data, setData, errors, collapsed = false }) {
+function ServiceOrderTotalsSection({ data, setData, errors }) {
     return (
-        <FormSection title="Total da O.S." icon="calculator" collapsible={collapsed} defaultOpen={!collapsed}>
+        <FormDetailSection
+            title="Outros valores e impressão"
+            icon="calculator"
+            persistKey="service-order:totals"
+            errors={errors}
+            fields={['other_amount', 'show_total_on_print']}
+            summary={[
+                Number(data.other_amount || 0) > 0 ? { label: 'Outros valores', value: formatMoney(data.other_amount) } : null,
+                data.show_total_on_print ? 'Total na impressão' : 'Total oculto na impressão',
+            ]}
+        >
             <FormGrid>
                 <FormField label="Outros valores" span={4} error={errors.other_amount}>
                     <CurrencyInput value={data.other_amount ?? ''} onChange={(val) => setData('other_amount', val)} />
@@ -880,7 +902,7 @@ function ServiceOrderTotalsSection({ data, setData, errors, collapsed = false })
                     />
                 </FormField>
             </FormGrid>
-        </FormSection>
+        </FormDetailSection>
     );
 }
 
@@ -904,6 +926,7 @@ export function ServiceOrderCreateForm(props) {
         fieldActivityTypes = [],
         slaPolicyOptions = [],
         onCancel,
+        onSuccess,
         cancelHref,
         initialPartnerId = '',
     } = props;
@@ -924,7 +947,15 @@ export function ServiceOrderCreateForm(props) {
 
     const submit = (e) => {
         e.preventDefault();
-        post(route('operation.service-orders.store'), { preserveScroll: true });
+        if (processing) {
+            return;
+        }
+
+        // QA2-X-023: como em Vendas, a O.S. aberta fecha o overlay (o 2º clique não duplica).
+        post(route('operation.service-orders.store'), {
+            preserveScroll: true,
+            onSuccess: onSuccess ?? onCancel,
+        });
     };
 
     const contextProps = {
@@ -938,35 +969,12 @@ export function ServiceOrderCreateForm(props) {
         assets,
         fieldActivityTypes,
         slaPolicyOptions,
-        essentialCreate: true,
     };
-
-    const essentialCompanion = (
-        <>
-            <FormField label="Tipo de O.S." span={3} error={errors.maintenance_type}>
-                <Select
-                    value={data.maintenance_type ?? 'corrective'}
-                    onChange={(e) => setData('maintenance_type', e.target.value)}
-                >
-                    {maintenanceTypeOptions.map((option) => (
-                        <option key={option.id} value={option.id}>{option.name}</option>
-                    ))}
-                </Select>
-            </FormField>
-            <FormField label="Prioridade" span={3} error={errors.priority}>
-                <Select value={data.priority || 'medium'} onChange={(e) => setData('priority', e.target.value)}>
-                    {priorityOptions.map((option) => (
-                        <option key={option.id} value={option.id}>{option.name}</option>
-                    ))}
-                </Select>
-            </FormField>
-        </>
-    );
 
     return (
         <ServiceOrderContextSections
             {...contextProps}
-            render={({ equipment, advanced }) => (
+            render={({ equipment, details }) => (
                 <CommercialDocumentForm
                     data={data}
                     setData={setData}
@@ -988,10 +996,18 @@ export function ServiceOrderCreateForm(props) {
                     maintenanceTypeOptions={maintenanceTypeOptions}
                     documentType="service_order"
                     onPartnerChange={() => resetServiceOrderEquipmentContext(setData)}
-                    essentialCompanion={essentialCompanion}
+                    essentialCompanion={(
+                        <ServiceOrderTypePriorityFields
+                            data={data}
+                            setData={setData}
+                            errors={errors}
+                            maintenanceTypeOptions={maintenanceTypeOptions}
+                            priorityOptions={priorityOptions}
+                        />
+                    )}
                     middleSections={equipment}
-                    advancedExtras={advanced}
-                    afterItemsSections={<ServiceOrderTotalsSection data={data} setData={setData} errors={errors} collapsed />}
+                    detailSections={details}
+                    issueDetailSection={<ServiceOrderTotalsSection data={data} setData={setData} errors={errors} />}
                 />
             )}
         />
@@ -1082,21 +1098,36 @@ export function ServiceOrderEditForm({ record, onCancel, ...props }) {
     };
 
     return (
-        <CommercialDocumentForm
-            data={data}
-            setData={setData}
-            errors={errors}
-            processing={processing}
-            onSubmit={submit}
-            submitLabel="Salvar O.S."
-            onCancel={onCancel}
-            {...props}
-            documentType="service_order"
-            documentId={record?.id}
-            attachments={record?.attachments ?? []}
-            onPartnerChange={() => resetServiceOrderEquipmentContext(setData)}
-            middleSections={<ServiceOrderContextSections {...contextProps} />}
-            afterItemsSections={<ServiceOrderTotalsSection data={data} setData={setData} errors={errors} />}
+        <ServiceOrderContextSections
+            {...contextProps}
+            render={({ equipment, details }) => (
+                <CommercialDocumentForm
+                    data={data}
+                    setData={setData}
+                    errors={errors}
+                    processing={processing}
+                    onSubmit={submit}
+                    submitLabel="Salvar O.S."
+                    onCancel={onCancel}
+                    {...props}
+                    documentType="service_order"
+                    documentId={record?.id}
+                    attachments={record?.attachments ?? []}
+                    onPartnerChange={() => resetServiceOrderEquipmentContext(setData)}
+                    essentialCompanion={(
+                        <ServiceOrderTypePriorityFields
+                            data={data}
+                            setData={setData}
+                            errors={errors}
+                            maintenanceTypeOptions={props.maintenanceTypeOptions ?? []}
+                            priorityOptions={props.priorityOptions ?? []}
+                        />
+                    )}
+                    middleSections={equipment}
+                    detailSections={details}
+                    issueDetailSection={<ServiceOrderTotalsSection data={data} setData={setData} errors={errors} />}
+                />
+            )}
         />
     );
 }

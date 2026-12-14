@@ -20,6 +20,7 @@ use App\Services\Operation\ServiceOrderService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class DemoCommercialVolumeSeeder extends Seeder
 {
@@ -77,23 +78,28 @@ class DemoCommercialVolumeSeeder extends Seeder
             $unit = (float) $product->sale_price;
             $days = 7 + ($i % 4) * 7;
 
-            return $rentalService->create([
-                'branch_id' => $branch->id,
-                'warehouse_id' => $context->warehouses[$i % $context->warehouses->count()]->id,
-                'partner_id' => $client->id,
-                'start_date' => now()->subDays($i % 20)->toDateString(),
-                'end_date' => now()->addDays($days)->toDateString(),
-                'initial_status' => $i % 5 === 0 ? 'draft' : 'active',
-                'recurrence_cycle_days' => 30,
-                'billing_next_due_date' => now()->addDays(30)->toDateString(),
-                'items' => [[
-                    'product_id' => $product->id,
-                    'description' => $product->name,
-                    'quantity' => 1,
-                    'unit_price' => $unit,
-                    'total' => $unit,
-                ]],
-            ]);
+            // O RentalService recusa locação acima do saldo livre (RN-DSP-09): o seed pula a combinação sem saldo.
+            try {
+                return $rentalService->create([
+                    'branch_id' => $branch->id,
+                    'warehouse_id' => $context->warehouses[$i % $context->warehouses->count()]->id,
+                    'partner_id' => $client->id,
+                    'start_date' => now()->subDays($i % 20)->toDateString(),
+                    'end_date' => now()->addDays($days)->toDateString(),
+                    'initial_status' => $i % 5 === 0 ? 'draft' : 'active',
+                    'recurrence_cycle_days' => 30,
+                    'billing_next_due_date' => now()->addDays(30)->toDateString(),
+                    'items' => [[
+                        'product_id' => $product->id,
+                        'description' => $product->name,
+                        'quantity' => 1,
+                        'unit_price' => $unit,
+                        'total' => $unit,
+                    ]],
+                ]);
+            } catch (ValidationException) {
+                return null;
+            }
         });
 
         $this->seedStaticRentals($context, $clients, $products);

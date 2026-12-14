@@ -240,7 +240,9 @@ test('quantitativo com estoque: saldo, comprometido e disponível (CA-17)', func
     expect($row['tracks_stock'])->toBeTrue();
     expect($row['days'][0]['confirmed'])->toBe(0);
     expect($row['days'][0]['projected'])->toBe(3);
-    expect($row['days'][0]['available'])->toBe(7);
+    // RN-DSP-02: "Disponível" considera só o confirmado; o projetado aparece separado.
+    expect($row['days'][0]['available'])->toBe(10);
+    expect($row['days'][0]['available_projected'])->toBe(7);
     expect($row['days'][0]['tone'])->toBe('projected');
 
     $check = withTenant(fn () => app(AvailabilityService::class)->check($product->id, $start, $end));
@@ -476,9 +478,10 @@ test('retorno atrasado marca dias futuros como em risco (CA-21, RN-DSP-06)', fun
             'reserved_quantity' => 0,
         ]);
 
+        // Locação ativa = já enviada; só o que saiu e não voltou fica em risco (RN-DSP-06).
         $document = CommercialDocument::query()->create([
             'type' => 'rental',
-            'status' => 'approved',
+            'status' => 'active',
             'total' => 80,
         ]);
 
@@ -507,7 +510,8 @@ test('retorno atrasado marca dias futuros como em risco (CA-21, RN-DSP-06)', fun
 
     expect($cell['at_risk'])->toBe(2);
     expect($cell['tone'])->toBe('at_risk');
-    expect($cell['available'])->toBe(3);
+    expect($cell['available'])->toBe(5);
+    expect($cell['available_worst'])->toBe(3);
 });
 
 test('endpoint json do calendário devolve estoque e disponível', function () {

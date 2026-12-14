@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class FieldExpense extends Model
 {
+    use HasStatusDefinition;
+
     protected $fillable = [
         'field_visit_id',
         'field_technician_id',

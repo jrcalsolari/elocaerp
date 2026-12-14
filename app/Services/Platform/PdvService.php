@@ -7,6 +7,7 @@ use App\Enums\CommercialDocumentType;
 use App\Enums\FinancialTitleType;
 use App\Enums\FiscalDocumentType;
 use App\Events\Realtime\PdvSessionUpdated;
+use App\Models\Branch;
 use App\Models\CashFlowEntry;
 use App\Models\CommercialDocument;
 use App\Models\FinancialSettlement;
@@ -114,7 +115,7 @@ class PdvService
     {
         $this->assertSessionOpen($session);
 
-        if (! $this->nfceConfirmationRequired()) {
+        if (! $this->nfceConfirmationRequired($session)) {
             $sale = $this->saleService->create(
                 $this->buildSalePayload($session, $items, $data, $payments, CommercialDocumentStatus::Approved->value),
             );
@@ -134,9 +135,17 @@ class PdvService
         return $this->transmitOpenSale($sale);
     }
 
-    public function nfceConfirmationRequired(): bool
+    /**
+     * Decisão de 2026-12-14: a NFC-e do PDV é configurada por filial. Todos os caixas da filial seguem
+     * `branches.nfce_emission_enabled`; filial desligada finaliza a venda sem NFC-e.
+     */
+    public function nfceConfirmationRequired(PdvCashSession $session): bool
     {
-        return (string) ($this->pdvSettings->all()['emit_nfce_mode'] ?? '0') !== '0';
+        if (blank($session->branch_id)) {
+            return false;
+        }
+
+        return (bool) Branch::query()->whereKey($session->branch_id)->value('nfce_emission_enabled');
     }
 
     /**
@@ -255,7 +264,7 @@ class PdvService
      */
     public function openCheckoutPresentation(PdvCashSession $session): ?array
     {
-        if (! $this->nfceConfirmationRequired()) {
+        if (! $this->nfceConfirmationRequired($session)) {
             return null;
         }
 
@@ -338,6 +347,20 @@ class PdvService
 
         return DB::transaction(function () use ($session, $data) {
             $amount = (float) $data['amount'];
+            PdvCashSession::query()->whereKey($session->id)->lockForUpdate()->first();
+
+            // QA2-FIN-009: a sangria sai do dinheiro do caixa e não pode deixá-lo negativo.
+            $cashBalance = $this->calculateExpectedCashBalance($session);
+
+            if ($amount > $cashBalance + 0.009) {
+                throw ValidationException::withMessages([
+                    'amount' => sprintf(
+                        'A sangria não pode ser maior que o saldo em dinheiro do caixa: R$ %s.',
+                        number_format(max(0, $cashBalance), 2, ',', '.'),
+                    ),
+                ]);
+            }
+
             $movement = $this->recordMovement($session, 'withdrawal', $amount, [
                 'post_to_financial' => (bool) ($data['post_to_financial'] ?? false),
                 'partner_id' => $data['partner_id'] ?? null,

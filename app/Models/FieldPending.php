@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasStatusDefinition;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FieldPending extends Model
 {
+    use HasStatusDefinition;
+
     protected $table = 'field_pendings';
 
     protected $fillable = [

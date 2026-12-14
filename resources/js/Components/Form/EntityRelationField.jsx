@@ -53,6 +53,7 @@ export default function EntityRelationField({
     id,
     numericValue = false,
     onSelectOption = null,
+    searchParams = null,
 }) {
     const { openCreate, openEdit, loading: relationModalLoading } = useRelationModal();
     const relation = resolveEntityRelation(relationKey);
@@ -185,7 +186,7 @@ export default function EntityRelationField({
                 getOptionValue={(opt) => getOptionValue(opt, relation)}
                 asyncSearch={async (query) => {
                     const { data } = await axios.get(route('api.lookup.search', relation.searchEntity), {
-                        params: { q: query },
+                        params: { ...(searchParams ?? {}), q: query },
                     });
 
                     return Array.isArray(data) ? data : [];

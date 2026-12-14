@@ -1,3 +1,4 @@
+import { formatQty } from '@/utils/quantity';
 import AvailabilityCalendarMonth from '@/Pages/Commercial/Availability/Partials/AvailabilityCalendarMonth';
 import SpecListAssistant from '@/Components/Ai/SpecListAssistant';
 import AvailabilityDayCell from '@/Pages/Commercial/Availability/Partials/AvailabilityDayCell';
@@ -13,7 +14,7 @@ import { reloadListData } from '@/hooks/useWorkspaceModal';
 import { queueWorkspaceModal } from '@/utils/pendingWorkspaceModal';
 import { workspacePathname } from '@/utils/workspaceTabUrl';
 import { addCalendarDays, toCalendarDateInput } from '@/utils/datetime';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const listOnly = ['view', 'filters', 'tqlSchema', 'fieldLabels', 'warehouses', 'matrix'];
@@ -34,6 +35,10 @@ function formatListHeader(date) {
     return new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
+function formatFullDate(date) {
+    return date ? new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR') : '—';
+}
+
 function headerPeriodClass(highlighted) {
     return highlighted
         ? 'shadow-[inset_0_2px_0_0_#6366f1] font-semibold text-gray-800 dark:text-gray-100'
@@ -48,6 +53,10 @@ export default function Index({
     warehouses = [],
     matrix = null,
 }) {
+    const pageErrors = usePage().props.errors ?? {};
+    const periodErrors = ['start_date', 'end_date', 'rent_start', 'rent_end', 'month']
+        .map((key) => pageErrors[key])
+        .filter(Boolean);
     const [localView, setLocalView] = useState(view);
     const [processingMonth, setProcessingMonth] = useState(false);
     const isCalendar = localView === 'calendar';
@@ -109,7 +118,7 @@ export default function Index({
         const startDate = filters.rent_start ?? filters.start_date;
         const endDate = filters.rent_end ?? filters.end_date;
 
-        if (!startDate || !endDate) {
+        if (!startDate || !endDate || endDate < startDate) {
             return;
         }
 
@@ -149,6 +158,14 @@ export default function Index({
                             {row.sku ? `${row.sku} · ` : ''}
                             {controlModeLabels[row.control_mode] ?? row.control_mode}
                         </p>
+                        {Number(row.awaiting_inspection) > 0 ? (
+                            <p
+                                className="text-xs font-medium text-amber-700 dark:text-amber-300"
+                                title="Voltou do cliente e aguarda a vistoria: fica fora do estoque até ser aprovada (RN-DSP-08)."
+                            >
+                                Aguardando vistoria: {formatQty(row.awaiting_inspection)}
+                            </p>
+                        ) : null}
                     </div>
                 ),
             },
@@ -249,6 +266,17 @@ export default function Index({
             topContent={(
                 <div className={isCalendar ? 'mb-4 flex min-h-0 flex-1 flex-col gap-3' : 'mb-4 space-y-3'}>
                     {!isCalendar && <AvailabilitySummaryCards summary={matrix?.summary} />}
+                    {periodErrors.length > 0 ? (
+                        <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                            {periodErrors.map((message) => <p key={message}>{message}</p>)}
+                        </div>
+                    ) : null}
+                    {!isCalendar && matrix?.truncated ? (
+                        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                            A consulta mostra no máximo {matrix.max_days} dias: exibindo até {formatFullDate(matrix.end_date)}{' '}
+                            (o período pedido ia até {formatFullDate(matrix.requested_end_date)}). Ajuste o início para ver os dias seguintes.
+                        </div>
+                    ) : null}
                     <AvailabilityPeriodBar
                         showConsultedPeriod={!isCalendar}
                         startDate={filters.start_date}

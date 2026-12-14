@@ -145,6 +145,37 @@ export function useWorkspaceModal() {
 }
 
 /**
+ * QA2-X-003: mantém as últimas props prontas do overlay aberto. Um 422 no salvar redireciona para a listagem
+ * sem `_modal`/`_record` (o `modalProps` volta null), e o overlay de edição ficava preso em "Carregando dados...",
+ * sem mostrar o erro e perdendo o que foi digitado. Enquanto o mesmo modal (tipo + registro) estiver aberto,
+ * as props anteriores continuam valendo; o formulário não é remontado e exibe os erros da resposta.
+ */
+export function useStickyModalProps(modal, modalProps, recordKey = 'record') {
+    const cacheRef = useRef(null);
+    const modalKey = modal?.type ? `${modal.type}|${modal.recordId ?? ''}` : null;
+
+    if (modalKey === null) {
+        cacheRef.current = null;
+
+        return modalProps;
+    }
+
+    if (modalRecordReady(modal, modalProps, recordKey)) {
+        cacheRef.current = { key: modalKey, props: modalProps };
+
+        return modalProps;
+    }
+
+    // Telas que mesclam props fixas do form (`{ ...formProps, ...modalProps }`) recebem um objeto sem o registro,
+    // não `null`: qualquer resposta sem o registro do mesmo modal mantém as props anteriores.
+    if (cacheRef.current?.key === modalKey) {
+        return cacheRef.current.props;
+    }
+
+    return modalProps;
+}
+
+/**
  * Garante que props assíncronas do modal correspondem ao registro aberto.
  */
 export function modalRecordReady(modal, modalProps, recordKey = 'partner') {

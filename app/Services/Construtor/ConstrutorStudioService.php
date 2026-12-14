@@ -2,6 +2,7 @@
 
 namespace App\Services\Construtor;
 
+use App\Ai\Usage\AiUsageContext;
 use App\Construtor\Agents\ConstrutorBuilderAgent;
 use App\Construtor\Agents\StructuredOutputNormalizer;
 use App\Construtor\Api\ApiContextBuilder;
@@ -11,6 +12,7 @@ use App\Construtor\Schema\SchemaNormalizer;
 use App\Construtor\Schema\SchemaRefinementPatchBuilder;
 use App\Construtor\Validation\PageSchemaPipeline;
 use App\Construtor\Validation\SchemaIntentValidator;
+use App\Enums\AiUsageSource;
 use App\Events\Realtime\ConstrutorMessageSent;
 use App\Events\Realtime\ConstrutorStudioProgress;
 use App\Jobs\Construtor\RunConstrutorAgentJob;
@@ -18,6 +20,7 @@ use App\Models\ConstrutorConversation;
 use App\Models\ConstrutorMessage;
 use App\Models\ConstrutorPage;
 use App\Models\User;
+use App\Services\Ai\Usage\AiUsageReportService;
 use App\Support\Runtime\LambdaRuntime;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -37,7 +40,7 @@ class ConstrutorStudioService
     public function __construct(
         private readonly ApiContextBuilder $contextBuilder,
         private readonly PageSchemaPipeline $pipeline,
-        private readonly UsageRecorder $usageRecorder,
+        private readonly AiUsageReportService $usageReport,
         private readonly StructuredOutputNormalizer $structuredOutputNormalizer,
         private readonly SchemaIntentValidator $intentValidator,
         private readonly RowActionsPatchBuilder $rowActionsPatchBuilder,
@@ -45,14 +48,26 @@ class ConstrutorStudioService
     ) {}
 
     /**
-     * @return array<string, mixed>
-     */
-    /**
      * @param  array{action?: string|null, selected_element?: array<string, mixed>|null}  $options
+     * @return array<string, mixed>
      */
     public function processMessage(ConstrutorPage $page, User $user, string $message, ?array $referenceImage = null, array $options = []): array
     {
-        if (! $this->usageRecorder->withinLimits(tenant('id'))) {
+        return AiUsageContext::scope([
+            'source' => AiUsageSource::ConstrutorStudio,
+            'user_id' => $user->id,
+            'screen_key' => 'construtor.studio',
+            'construtor_page_id' => $page->id,
+        ], fn () => $this->handleMessage($page, $user, $message, $referenceImage, $options));
+    }
+
+    /**
+     * @param  array{action?: string|null, selected_element?: array<string, mixed>|null}  $options
+     * @return array<string, mixed>
+     */
+    private function handleMessage(ConstrutorPage $page, User $user, string $message, ?array $referenceImage, array $options): array
+    {
+        if (! $this->usageReport->withinConstrutorLimit((string) tenant('id'))) {
             return $this->errorResponse('O limite de uso de IA foi atingido para este mês. Tente novamente mais tarde.');
         }
 
@@ -123,7 +138,6 @@ class ConstrutorStudioService
 
         $context = $this->contextBuilder->build();
         $history = $this->conversationHistory($conversation);
-        $started = microtime(true);
 
         $this->broadcastProgress($page, 'Consultando a IA');
 
@@ -141,21 +155,6 @@ class ConstrutorStudioService
                 $this->humanizeGenerationFailure($exception),
             ));
         }
-
-        $durationMs = (int) ((microtime(true) - $started) * 1000);
-
-        $this->usageRecorder->record(
-            tenantId: tenant('id'),
-            userId: $user->id,
-            pageId: $page->id,
-            provider: config('construtor.provider', 'openai'),
-            model: config('construtor.model', 'gpt-4o-mini'),
-            inputTokens: (int) ($result['usage']['input'] ?? 0),
-            outputTokens: (int) ($result['usage']['output'] ?? 0),
-            status: 'success',
-            durationMs: $durationMs,
-            metadata: ['apiPrefix' => $context['context']['apiPrefix'] ?? null],
-        );
 
         if (($result['impossible'] ?? false) === true) {
             return $this->persistAssistant($page, $conversation, [

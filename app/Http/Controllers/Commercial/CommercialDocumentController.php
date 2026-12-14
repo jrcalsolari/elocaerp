@@ -10,8 +10,11 @@ use App\Enums\PriceTablePurpose;
 use App\Http\Controllers\Concerns\ExportsCatalogList;
 use App\Http\Controllers\Concerns\InteractsWithFormRequiredFields;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\BulkDestroyRequest;
 use App\Http\Requests\Commercial\AssignRentalAssetsRequest;
+use App\Http\Requests\Commercial\BulkCancelCommercialDocumentsRequest;
+use App\Http\Requests\Commercial\CancelCommercialDocumentRequest;
+use App\Http\Requests\Commercial\ConvertCommercialDocumentRequest;
+use App\Http\Requests\Commercial\DefineRentalBillingScheduleRequest;
 use App\Http\Requests\Commercial\StoreCommercialDocumentRequest;
 use App\Http\Requests\Commercial\TransitionRentalRequest;
 use App\Models\BillingCycle;
@@ -37,6 +40,7 @@ use App\Services\Commercial\PricingService;
 use App\Services\Commercial\ProposalService;
 use App\Services\Commercial\QuotationService;
 use App\Services\Commercial\RentalCancellationAssessor;
+use App\Services\Commercial\RentalDispatchOverdueDetector;
 use App\Services\Commercial\RentalService;
 use App\Services\Commercial\RentalStateMachine;
 use App\Services\Operation\RentalOperationalStatusService;
@@ -47,6 +51,7 @@ use App\Services\Stock\StockPositionService;
 use App\Services\Tql\SimpleFieldQlService;
 use App\Support\Commercial\CommercialDocumentDuplicatePayload;
 use App\Support\Commercial\CommercialDocumentListPresenter;
+use App\Support\Commercial\DocumentFormStockContext;
 use App\Support\Commercial\QuotationItemClassifier;
 use App\Support\Export\CatalogListExportPresenter;
 use App\Support\Fiscal\BillingCycleBillability;
@@ -59,13 +64,16 @@ use App\Support\Http\ListMoneySummary;
 use App\Support\Http\ListQuery;
 use App\Support\Http\TqlListProps;
 use App\Support\Http\WorkspaceModalRedirect;
+use App\Support\Partner\DocumentPartnerOptions;
 use App\Support\ProductStockRules;
 use App\Support\Tql\CommercialDocumentTqlFields;
 use App\Support\Tql\TqlRelationValues;
+use BackedEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use Inertia\Support\Header as InertiaHeader;
@@ -110,6 +118,7 @@ class CommercialDocumentController extends Controller
     public function indexRentals(Request $request, SimpleFieldQlService $tql): Response
     {
         $assessor = app(RentalCancellationAssessor::class);
+        $dispatchOverdue = app(RentalDispatchOverdueDetector::class);
 
         return $this->renderTypedIndex(
             $request,
@@ -118,10 +127,9 @@ class CommercialDocumentController extends Controller
             'Commercial/Rentals/Index',
             app(StatusService::class)->tqlCatalog(EntityType::Rental) ?: RentalStateMachine::statusCatalog(),
             fn (Request $request) => $this->resolveRentalModalProps($request),
-            fn (CommercialDocument $document) => $document->setAttribute(
-                'cancel_assessment',
-                $assessor->assess($document),
-            ),
+            fn (CommercialDocument $document) => $document
+                ->setAttribute('cancel_assessment', $assessor->assess($document))
+                ->setAttribute('expired_without_shipment', $dispatchOverdue->isExpiredWithoutShipment($document)),
         );
     }
 
@@ -347,17 +355,32 @@ class CommercialDocumentController extends Controller
                 'draft' => 'Em aberto',
                 'pending' => 'Pendente',
                 'approved' => 'Aprovada',
+                'completed' => 'Concluída',
                 'cancelled' => 'Cancelada',
             ],
             default => [],
         };
-        $registered = $labels === [] ? collect() : StatusDefinition::query()
+
+        if ($labels === []) {
+            return [];
+        }
+
+        // QA2-X-016: toda situação gravada nos documentos do tipo entra no catálogo, com o rótulo de status_definitions.
+        $storedKeys = CommercialDocument::query()
+            ->where('type', $documentType->value)
+            ->distinct()
+            ->pluck('status')
+            ->map(fn ($status) => $status instanceof BackedEnum ? $status->value : (string) $status)
+            ->filter()
+            ->all();
+        $labels += array_fill_keys(array_diff($storedKeys, array_keys($labels)), null);
+        $registered = StatusDefinition::query()
             ->where('entity_type', $documentType->statusEntityType()->value)
             ->whereIn('key', array_keys($labels))
             ->pluck('label', 'key');
 
         return collect($labels)
-            ->map(fn (string $name, string $id) => ['id' => $id, 'name' => (string) ($registered[$id] ?? $name)])
+            ->map(fn (?string $name, string $id) => ['id' => $id, 'name' => (string) ($registered[$id] ?? $name ?? $id)])
             ->values()
             ->all();
     }
@@ -395,6 +418,16 @@ class CommercialDocumentController extends Controller
         $doc = $service->update($commercialDocument, $request->validated());
 
         return redirect()->route('commercial.rentals.index')->with('success', "Locação {$doc->number} atualizada.");
+    }
+
+    public function defineRentalBillingSchedule(
+        DefineRentalBillingScheduleRequest $request,
+        CommercialDocument $commercialDocument,
+        RentalService $service,
+    ): RedirectResponse {
+        $doc = $service->defineBillingSchedule($commercialDocument, $request->validated());
+
+        return back()->with('success', "Cobrança da locação {$doc->number} programada ({$doc->billingCycles->count()} ciclo(s)).");
     }
 
     public function assignRentalAssets(
@@ -478,7 +511,8 @@ class CommercialDocumentController extends Controller
         $doc = $service->create($validated);
         session(['commercial_documents_type' => CommercialDocumentType::Negotiation->value]);
 
-        return redirect()->route('commercial.documents.index')->with('success', "Negociação {$doc->number} criada.");
+        // QA2-X-014: volta direto para a lista do tipo, sem o redirect duplo que perdia a mensagem.
+        return redirect()->route('commercial.negotiations.index')->with('success', "Negociação {$doc->number} criada.");
     }
 
     public function storeProposal(StoreCommercialDocumentRequest $request, ProposalService $service): RedirectResponse
@@ -486,10 +520,10 @@ class CommercialDocumentController extends Controller
         $doc = $service->create($request->validated());
         session(['commercial_documents_type' => CommercialDocumentType::Proposal->value]);
 
-        return redirect()->route('commercial.documents.index')->with('success', "Proposta {$doc->number} criada.");
+        return redirect()->route('commercial.proposals.index')->with('success', "Proposta {$doc->number} criada.");
     }
 
-    public function convert(CommercialDocument $commercialDocument, Request $request, CommercialDocumentConversionService $service): RedirectResponse
+    public function convert(CommercialDocument $commercialDocument, ConvertCommercialDocumentRequest $request, CommercialDocumentConversionService $service): RedirectResponse
     {
         if ($commercialDocument->type === CommercialDocumentType::Quotation) {
             $overrides = $request->only([
@@ -526,27 +560,32 @@ class CommercialDocumentController extends Controller
                 return "{$type} {$doc->number}";
             })->all();
 
+            $singleFeminine = count($created) === 1
+                && $created[0]->type instanceof CommercialDocumentType
+                && $created[0]->type->hasFeminineLabel();
             $message = count($parts) === 1
-                ? "{$parts[0]} gerado a partir do orçamento."
+                ? $parts[0].($singleFeminine ? ' gerada' : ' gerado').' a partir do orçamento.'
                 : implode(' e ', $parts).' gerados a partir do orçamento.';
 
             return redirect()->route('commercial.quotations.index')->with('success', $message);
         }
 
-        $validated = $request->validate([
-            'target_type' => ['required', 'string'],
-            'supplier_id' => ['nullable', 'exists:partners,id'],
-        ]);
+        $validated = $request->validated();
 
         $target = CommercialDocumentType::from($validated['target_type']);
 
-        $converted = $service->convert($commercialDocument, $target, array_filter([
-            'supplier_id' => $validated['supplier_id'] ?? null,
-        ]));
+        try {
+            $converted = $service->convert($commercialDocument, $target, array_filter([
+                'supplier_id' => $validated['supplier_id'] ?? null,
+            ]));
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['convert' => $e->getMessage()]);
+        }
 
         $indexRoute = match ($target) {
             CommercialDocumentType::Rental => 'commercial.rentals.index',
             CommercialDocumentType::Quotation => 'commercial.quotations.index',
+            CommercialDocumentType::Proposal => 'commercial.proposals.index',
             CommercialDocumentType::Sale => 'operation.sales.index',
             CommercialDocumentType::PurchaseOrder => 'operation.purchases.index',
             default => 'operation.sales.index',
@@ -555,17 +594,18 @@ class CommercialDocumentController extends Controller
         return redirect()->route($indexRoute)->with('success', "Convertido para {$target->label()} ({$converted->number}).");
     }
 
-    public function cancel(CommercialDocument $commercialDocument): RedirectResponse
+    public function cancel(CommercialDocument $commercialDocument, CancelCommercialDocumentRequest $request): RedirectResponse
     {
-        return $this->cancelModel($commercialDocument, 'Documento cancelado.');
+        return $this->cancelModel($commercialDocument, 'Documento cancelado.', reason: $request->validated('reason'));
     }
 
-    public function bulkCancel(BulkDestroyRequest $request): RedirectResponse
+    public function bulkCancel(BulkCancelCommercialDocumentsRequest $request): RedirectResponse
     {
         return $this->bulkCancelModels(
             $request,
             CommercialDocument::class,
             'Documentos cancelados.',
+            reason: $request->validated('reason'),
         );
     }
 
@@ -665,7 +705,7 @@ class CommercialDocumentController extends Controller
             return null;
         }
 
-        return array_merge($this->quotationConvertFormOptions(), $show);
+        return array_merge($this->quotationConvertFormOptions($show['quotation'] ?? null), $show);
     }
 
     /**
@@ -712,7 +752,7 @@ class CommercialDocumentController extends Controller
             return null;
         }
 
-        return array_merge($this->formOptions($request, CommercialDocumentType::Quotation), [
+        return array_merge($this->formOptions(DocumentFormStockContext::forEdit($request, $doc), CommercialDocumentType::Quotation), $this->documentPriceTableCatalogs($doc), [
             'record' => $doc,
         ]);
     }
@@ -739,9 +779,43 @@ class CommercialDocumentController extends Controller
     protected function resolvePipelineModalProps(Request $request): ?array
     {
         return match ($request->input('_modal')) {
-            'show-rental', 'show' => $this->resolveRentalShowModalProps($request),
+            'show-rental', 'show' => $this->resolvePipelineShowModalProps($request),
             default => null,
         };
+    }
+
+    /**
+     * QA2-COM-038: negociação e proposta abrem um painel próprio, somente leitura, sem as ações de locação
+     * (aprovar contrato, andamento físico, cancelar locação). O fluxo do doc 05 está no backlog (QA2-COM-039).
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function resolvePipelineShowModalProps(Request $request): ?array
+    {
+        $recordId = $request->input('_record');
+
+        if (! $recordId) {
+            return null;
+        }
+
+        $doc = CommercialDocument::query()
+            ->with(['items.product:id,name,sku', 'parties.partner:id,name,status', 'branch:id,name'])
+            ->find($recordId);
+
+        if (! $doc || ! in_array($doc->type, [CommercialDocumentType::Proposal, CommercialDocumentType::Negotiation], true)) {
+            return null;
+        }
+
+        $status = $doc->status instanceof CommercialDocumentStatus ? $doc->status->value : (string) $doc->status;
+        $statusLabel = collect($this->pipelineStatusCatalog($doc->type))->firstWhere('id', $status)['name']
+            ?? CommercialDocumentStatus::tryFrom($status)?->label()
+            ?? $status;
+
+        return [
+            'document' => $doc,
+            'typeLabel' => $doc->type->label(),
+            'statusLabel' => $statusLabel,
+        ];
     }
 
     /**
@@ -767,11 +841,8 @@ class CommercialDocumentController extends Controller
             ->with(['items.product', 'parties.partner', 'branch:id,name', 'salesChannel:id,name', 'commitments.asset'])
             ->find($recordId);
 
-        if (! $doc || ! in_array($doc->type, [
-            CommercialDocumentType::Rental,
-            CommercialDocumentType::Proposal,
-            CommercialDocumentType::Negotiation,
-        ], true)) {
+        // QA2-COM-038: o painel de locação só abre locação; proposta e negociação têm o painel próprio.
+        if (! $doc || $doc->type !== CommercialDocumentType::Rental) {
             return null;
         }
 
@@ -800,12 +871,17 @@ class CommercialDocumentController extends Controller
 
         return array_merge([
             'rental' => $doc,
+            'expiredWithoutShipment' => app(RentalDispatchOverdueDetector::class)->isExpiredWithoutShipment($doc),
+            'cancellationReason' => $status === 'cancelled' ? ($doc->metadata['cancellation']['reason'] ?? null) : null,
             'transitions' => $transitions,
             'canCancel' => ! in_array($status, ['cancelled', 'completed', 'reversed'], true)
                 && $cancelAssessment['can_cancel'],
             'cancelAssessment' => $cancelAssessment,
             'rentalAssetSelection' => app(TenantSettingService::class)->rentalAssetSelection(),
             'canAssignAssets' => $this->canAssignRentalAssets($doc),
+            'canDefineBillingSchedule' => ! in_array($status, ['draft', 'cancelled', 'completed', 'reversed'], true)
+                && ! $doc->billingCycles()->exists()
+                && (request()->user()?->can('commercial.rentals.invoice') ?? false),
             'operationalProgress' => $operationalProgress,
             'pendingInspectionsCount' => Inspection::query()
                 ->whereHas('movement', fn ($query) => $query->where('origin_document_id', $doc->id))
@@ -881,7 +957,7 @@ class CommercialDocumentController extends Controller
             return null;
         }
 
-        return array_merge($this->formOptions($request, CommercialDocumentType::Rental), [
+        return array_merge($this->formOptions($request, CommercialDocumentType::Rental), $this->documentPriceTableCatalogs($doc), [
             'record' => $doc,
             'sequencePreview' => '',
         ]);
@@ -925,13 +1001,55 @@ class CommercialDocumentController extends Controller
     /**
      * @return array<string, mixed>
      */
-    protected function quotationConvertFormOptions(): array
+    protected function quotationConvertFormOptions(?CommercialDocument $quotation = null): array
     {
         return [
-            'warehouses' => Warehouse::query()->where('active', true)->orderBy('name')->get(['id', 'name', 'code', 'branch_id']),
+            ...$this->quotationConvertWarehouseOptions($quotation),
             'paymentMethods' => PaymentMethod::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
             'costCenters' => CostCenter::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
             'chartOfAccounts' => ChartOfAccount::query()->where('active', true)->orderBy('code')->get(['id', 'code', 'name']),
+        ];
+    }
+
+    /**
+     * QA2-COM-050 (RN-DSP-01, como no QA2-COM-014): o Converter lista só os depósitos da filial do orçamento e
+     * sugere o depósito gravado ou, sem ele, o padrão da filial. Filial sem depósito cai na lista geral.
+     *
+     * @return array{warehouses: Collection<int, Warehouse>, defaultWarehouseId: string|null}
+     */
+    protected function quotationConvertWarehouseOptions(?CommercialDocument $quotation): array
+    {
+        $warehouses = Warehouse::query()->where('active', true)->orderBy('name')->get(['id', 'name', 'code', 'branch_id']);
+        $branchId = $quotation?->branch_id;
+        $ofBranch = filled($branchId)
+            ? $warehouses->filter(fn (Warehouse $warehouse) => (string) $warehouse->branch_id === (string) $branchId)
+            : collect();
+
+        if ($ofBranch->isNotEmpty()) {
+            $saved = $warehouses->firstWhere('id', $quotation?->warehouse_id);
+            $warehouses = ($saved !== null ? $ofBranch->push($saved)->unique('id') : $ofBranch)->values();
+        }
+
+        return [
+            'warehouses' => $warehouses,
+            'defaultWarehouseId' => $quotation?->warehouse_id ?: Warehouse::defaultIdForBranch($branchId),
+        ];
+    }
+
+    /**
+     * Catálogos de tabela da edição: incluem a tabela gravada no documento mesmo inativa ou excluída (QA2-COM-012).
+     *
+     * @return array<string, mixed>
+     */
+    protected function documentPriceTableCatalogs(CommercialDocument $doc): array
+    {
+        if (! filled($doc->price_table_id)) {
+            return [];
+        }
+
+        return [
+            'priceTables' => PriceTableService::documentCatalogForPurpose(PriceTablePurpose::Sale, (string) $doc->price_table_id),
+            'rentalPriceTables' => PriceTableService::documentCatalogForPurpose(PriceTablePurpose::Rental, (string) $doc->price_table_id),
         ];
     }
 
@@ -962,7 +1080,8 @@ class CommercialDocumentController extends Controller
         $pricingService = app(PricingService::class);
 
         return array_merge([
-            'partners' => Partner::query()->where('is_client', true)->orderBy('name')->get(['id', 'name']),
+            // RN-PAR-05 (QA2-COM-031): cliente inativo fora do autocomplete de documento novo.
+            'partners' => DocumentPartnerOptions::clients(DocumentPartnerOptions::editedDocumentPartnerId($request)),
             'products' => Product::query()->where('is_service', false)->orderBy('name')->get([
                 'id', 'name', 'control_mode', 'sale_price', 'is_service', 'tracks_stock', 'stock_min',
                 'rental_enabled', 'sale_enabled',
@@ -975,9 +1094,9 @@ class CommercialDocumentController extends Controller
             'serviceActivities' => ServiceActivity::query()->where('active', true)->orderBy('description')->get(['id', 'description', 'service_code']),
             'branches' => $branches,
             'warehouses' => $warehouses,
-            'priceTables' => PriceTableService::catalogForPurpose(PriceTablePurpose::Sale),
+            'priceTables' => PriceTableService::documentCatalogForPurpose(PriceTablePurpose::Sale),
             'priceTableItems' => PriceTableService::itemsPayload(PriceTablePurpose::Sale),
-            'rentalPriceTables' => PriceTableService::catalogForPurpose(PriceTablePurpose::Rental),
+            'rentalPriceTables' => PriceTableService::documentCatalogForPurpose(PriceTablePurpose::Rental),
             'rentalPriceTableItems' => PriceTableService::itemsPayload(PriceTablePurpose::Rental),
             'defaultSalePriceTableId' => $pricingService->defaultTableId(PriceTablePurpose::Sale),
             'defaultRentalPriceTableId' => $pricingService->defaultTableId(PriceTablePurpose::Rental),

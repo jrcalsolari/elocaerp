@@ -2,13 +2,16 @@
 
 namespace App\Services\Financial;
 
+use App\Enums\CommercialDocumentStatus;
 use App\Models\CashFlowEntry;
+use App\Models\CommercialDocument;
 use App\Models\FinancialAccount;
 use App\Models\FinancialSettlement;
 use App\Models\FinancialSettlementReversal;
 use App\Models\FinancialTitle;
 use App\Services\Cockpit\CockpitBroadcastService;
 use App\Services\Notifications\DomainNotificationDispatcher;
+use BackedEnum;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -53,6 +56,33 @@ class SettlementService
         });
     }
 
+    /**
+     * QA2-X-022: estorno em lote das baixas ativas dos títulos. Devolve quantas baixas foram estornadas e quantos
+     * títulos ficaram de fora por não terem baixa ativa, para a mensagem refletir o que aconteceu.
+     *
+     * @param  iterable<int, FinancialTitle>  $titles  títulos com `settlements` sem estorno carregados
+     * @return array{reversed: int, titles_reversed: int}
+     */
+    public function reverseTitlesSettlements(iterable $titles, string $reason): array
+    {
+        $reversed = 0;
+        $titlesReversed = 0;
+
+        foreach ($titles as $title) {
+            $count = 0;
+
+            foreach ($title->settlements as $settlement) {
+                $this->reverse($settlement, $reason);
+                $count++;
+            }
+
+            $reversed += $count;
+            $titlesReversed += $count > 0 ? 1 : 0;
+        }
+
+        return ['reversed' => $reversed, 'titles_reversed' => $titlesReversed];
+    }
+
     public function reverse(
         FinancialSettlement $settlement,
         string $reason,
@@ -90,9 +120,36 @@ class SettlementService
 
             $this->reverseAccountMovement($settlement, $title);
             $this->reverseCashFlow($settlement, $title, $reversal->id);
+            $this->cancelWhenOriginCancelled($title, $reason);
 
             return $reversal;
         });
+    }
+
+    /**
+     * QA2-FIN-006: o título de um documento já cancelado não volta a ficar em aberto depois do estorno da última baixa
+     * (venda cancelada com título pago antes da regra "estorne as baixas antes"): fica cancelado, com o motivo.
+     */
+    private function cancelWhenOriginCancelled(FinancialTitle $title, string $reason): void
+    {
+        if (! filled($title->commercial_document_id) || (float) $title->paid_amount > 0.00001) {
+            return;
+        }
+
+        $originStatus = CommercialDocument::query()->whereKey($title->commercial_document_id)->value('status');
+        $originStatus = $originStatus instanceof BackedEnum ? $originStatus->value : $originStatus;
+
+        if ($originStatus !== CommercialDocumentStatus::Cancelled->value) {
+            return;
+        }
+
+        $title->update(['status' => $this->titleStatus->cancelledStatusKey()]);
+
+        activity()
+            ->performedOn($title)
+            ->causedBy(Auth::user())
+            ->withProperties(['action' => 'cancelled', 'reason' => $reason])
+            ->log('Título cancelado: baixa estornada de documento já cancelado');
     }
 
     private function applyAccountMovement(FinancialSettlement $settlement, FinancialTitle $title): void

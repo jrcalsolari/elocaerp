@@ -30,88 +30,105 @@ test('faturamento usa o painel de indicadores no lugar dos chips', function () {
         ->and($index)->not->toContain('BillingFilterPresets');
 });
 
-test('commercial document form usa modo create essencial e inferencia', function () {
+test('commercial document form usa barra de contexto e ordem cronologica', function () {
     $form = file_get_contents(resource_path('js/Pages/Commercial/Partials/CommercialDocumentForm.jsx'));
 
     expect($form)->toContain('useEssentialCreateMode')
-        ->and($form)->toContain('hideWhenSingleOption')
-        ->and($form)->toContain('FormAdvancedSection');
+        ->and($form)->toContain('<FormContextBar items={contextItems} />')
+        ->and($form)->toContain("key: 'branch_id'")
+        ->and($form)->toContain('FormDetailSection')
+        ->and($form)->not->toContain('showEssentialCreate ? (');
+
+    // Filial (contexto) → cliente → vendedor, na ordem em que o usuário decide.
+    $contextBar = strpos($form, '<FormContextBar');
+    $partner = strpos($form, 'htmlFor="partner_id"');
+    $salesperson = strpos($form, '{showSalespersonInMain && (');
+    $items = strpos($form, 'dataTourSection="itens"');
+    $payment = strpos($form, "title={isQuotation ? 'Pagamento da venda' : 'Pagamento'}");
+
+    expect($contextBar)->toBeLessThan($partner)
+        ->and($partner)->toBeLessThan($salesperson)
+        ->and($salesperson)->toBeLessThan($items)
+        ->and($items)->toBeLessThan($payment);
 });
 
-test('financial title create form usa modo create essencial', function () {
+test('financial title create form usa secoes de detalhe nomeadas', function () {
     $form = file_get_contents(resource_path('js/Pages/Financial/Titles/Partials/FinancialTitleCreateForm.jsx'));
 
-    expect($form)->toContain('useEssentialCreateMode')
-        ->and($form)->toContain('FormAdvancedSection')
+    expect($form)->toContain('FormDetailSection')
+        ->and($form)->toContain('title="Classificação"')
+        ->and($form)->toContain('defaultOpen={reqAny(')
         ->and($form)->toContain('fixedType');
 });
 
-test('service form edit passa id e nao aninha abas no modo avancado', function () {
+test('service form edit passa id e create usa secoes de detalhe', function () {
     $form = file_get_contents(resource_path('js/Pages/Services/Partials/ServiceForm.jsx'));
     $edit = file_get_contents(resource_path('js/Pages/Services/Partials/ServiceEditForm.jsx'));
     $editPage = file_get_contents(resource_path('js/Pages/Services/Edit.jsx'));
 
     expect($form)->toContain('useEssentialCreateMode')
         ->and($form)->toContain('tabsForShell')
-        ->and($form)->toContain('FormAdvancedSection')
+        ->and($form)->toContain('FormDetailSection')
         ->and($form)->not->toContain('<ModuleTabsShell tabs={advancedTabs}');
     expect($edit)->toContain('serviceId={service?.id ?? null}');
     expect($editPage)->toContain('serviceId={service?.id ?? null}');
 });
 
-test('product form compact create filtra abas e colapsa avancado', function () {
+test('product form compact create filtra abas e agrupa detalhes por assunto', function () {
     $form = file_get_contents(resource_path('js/Pages/Products/Partials/ProductForm.jsx'));
 
     expect($form)->toContain('useEssentialCreateMode')
         ->and($form)->toContain('tabsForShell')
-        ->and($form)->toContain('FormAdvancedSection');
+        ->and($form)->toContain('title="Como o produto funciona"')
+        ->and($form)->toContain('title="Unidades"');
 });
 
-test('parceiro create usa modo essencial', function () {
+test('parceiro usa secoes de detalhe nomeadas', function () {
     $form = file_get_contents(resource_path('js/Pages/Partners/Partials/PartnerForm.jsx'));
 
-    expect($form)->toContain('useEssentialCreateMode')
-        ->and($form)->toContain('tabsForShell')
-        ->and($form)->toContain('FormAdvancedSection')
+    expect($form)->toContain('tabsForShell')
+        ->and($form)->toContain('FormDetailSection')
         ->and($form)->toContain('Endereço principal')
         ->and($form)->toContain('Adicionar endereço')
+        ->and($form)->toContain('title="Documentos"')
+        ->and($form)->toContain('title="Classificação"')
         ->and($form)->not->toContain("visibleTabs.filter((tab) => tab.id === 'dados')");
 });
 
-test('locacao create mostra apenas cliente periodo no primeiro paint', function () {
+test('locacao segue filial cliente vendedor periodo', function () {
     $form = file_get_contents(resource_path('js/Pages/Commercial/Documents/Partials/RentalQuickForm.jsx'));
 
-    expect($form)->toContain('showEssentialCreate')
-        ->and($form)->toContain('FormAdvancedSection')
-        ->and($form)->toContain('defaultOpen={false}');
+    expect($form)->toContain('FormContextBar')
+        ->and($form)->toContain('FormDetailSection')
+        ->and($form)->not->toContain('showEssentialCreate');
 
-    // Modo avançado não marca Tipo/Situação como required (defaults silenciosos).
-    preg_match(
-        '/showEssentialCreate \? \(\s*<FormAdvancedSection.*?<\/FormAdvancedSection>/s',
-        $form,
-        $advancedBlock,
-    );
+    $contextBar = strpos($form, '<FormContextBar');
+    $partner = strpos($form, 'htmlFor="partner_id"');
+    $salesperson = strpos($form, 'htmlFor="salesperson_id"');
+    $start = strpos($form, 'htmlFor="start_date"');
 
-    expect($advancedBlock[0] ?? '')
-        ->not->toContain('required error={errors.operation_type}')
-        ->and($advancedBlock[0] ?? '')->not->toContain('required error={errors.initial_status}');
+    expect($contextBar)->toBeLessThan($partner)
+        ->and($partner)->toBeLessThan($salesperson)
+        ->and($salesperson)->toBeLessThan($start);
+
+    // Situação inicial tem default: na seção de detalhe não aparece como obrigatória.
+    preg_match('/title="Situação e emissão".*?<\/FormDetailSection>/s', $form, $statusBlock);
+
+    expect($statusBlock[0] ?? '')->toContain('initial_status')
+        ->and($statusBlock[0] ?? '')->not->toContain('required');
 });
 
-test('tabela de preco create expoe Tipo obrigatorio fora do modo avancado', function () {
+test('tabela de preco create expoe Tipo obrigatorio fora da secao de detalhe', function () {
     $form = file_get_contents(resource_path('js/Pages/Commercial/PriceTables/Partials/PriceTableForm.jsx'));
 
-    expect($form)->toContain('FormAdvancedSection')
+    expect($form)->toContain('FormDetailSection')
         ->and($form)->toContain('label="Tipo" required');
 
-    preg_match(
-        '/<FormAdvancedSection.*?<\/FormAdvancedSection>/s',
-        $form,
-        $advancedBlock,
-    );
+    preg_match('/<FormDetailSection.*?<\/FormDetailSection>/s', $form, $detailBlock);
 
-    expect($advancedBlock[0] ?? '')
+    expect($detailBlock[0] ?? '')
         ->not->toContain('required')
-        ->and($advancedBlock[0] ?? '')->toContain('Moeda');
+        ->and($detailBlock[0] ?? '')->toContain('Moeda');
 });
 
 test('faturamento desabilita kanban no modo calendario', function () {
@@ -146,13 +163,14 @@ test('devolucao venda reutiliza ContextSearchPicker', function () {
     expect($picker)->toContain('ContextSearchPicker');
 });
 
-test('docs 17 documenta padrao picker summary e modo avancado', function () {
+test('docs 17 documenta padrao picker summary e contexto essencial detalhe', function () {
     $doc = file_get_contents(base_path('docs/17-guia-implementacao-agentes.md'));
 
     expect($doc)->toContain('## 16. Padrão Picker → Summary')
         ->and($doc)->toContain('ContextSearchPicker')
-        ->and($doc)->toContain('Modo avançado')
-        ->and($doc)->toContain('hideWhenSingleOption');
+        ->and($doc)->toContain('FormContextBar')
+        ->and($doc)->toContain('FormDetailSection')
+        ->and($doc)->toContain('ordem cronológica');
 });
 
 test('listagens operacionais expoem summary chips unicos', function () {
@@ -172,38 +190,57 @@ test('fiscal document create usa picker antes do formulario', function () {
 
     expect($form)->toContain('showPicker')
         ->and($form)->toContain('Trocar origem')
-        ->and($form)->toContain('FormAdvancedSection')
+        ->and($form)->toContain('FormDetailSection')
         ->and($form)->toContain('formatMoney(document.total)')
         ->and($form)->not->toContain('toFixed(2)');
 });
 
-test('purchase quote create usa modo essencial', function () {
+test('purchase quote create usa contexto e secoes de detalhe', function () {
     $form = file_get_contents(resource_path('js/Pages/Operation/PurchaseQuotes/Partials/PurchaseQuoteCreateForm.jsx'));
 
-    expect($form)->toContain('useEssentialCreateMode')
-        ->and($form)->toContain('FormAdvancedSection')
+    expect($form)->toContain('FormContextBar')
+        ->and($form)->toContain('FormDetailSection')
         ->and($form)->toContain('relationKey="supplierPartner"');
 });
 
-test('shipment create oculta filial deposito com inferencia', function () {
+test('shipment create mostra filial e deposito como contexto', function () {
     $form = file_get_contents(resource_path('js/Pages/Operation/Shipments/Partials/ShipmentCreateForm.jsx'));
 
-    expect($form)->toContain('hideWhenSingleOption')
-        ->and($form)->toContain('FormAdvancedSection');
+    expect($form)->toContain('FormContextBar')
+        ->and($form)->toContain('hasChoice(branches)')
+        ->and($form)->toContain('title="Transporte e observações"');
 });
 
-test('form advanced section padroniza copy modo avancado', function () {
-    $component = file_get_contents(resource_path('js/Components/Form/FormAdvancedSection.jsx'));
+test('form detail section nunca vira balde generico', function () {
+    $component = file_get_contents(resource_path('js/Components/Form/FormDetailSection.jsx'));
+    $contextBar = file_get_contents(resource_path('js/Components/Form/FormContextBar.jsx'));
 
-    expect($component)->toContain('Modo avançado')
-        ->and($component)->toContain('defaultOpen={false}')
-        ->and($component)->toContain('Nunca coloque `required`');
+    expect($component)->toContain('defaultOpen = false')
+        ->and($component)->toContain('hasErrorsIn(errors, fields)')
+        ->and($component)->toContain('Nunca coloque campo `required` aqui')
+        ->and($contextBar)->toContain('data-form-context-bar');
+});
+
+test('nenhuma tela usa modo avancado generico', function () {
+    $offenders = collect(\Illuminate\Support\Facades\File::allFiles(resource_path('js')))
+        ->filter(fn ($file) => in_array($file->getExtension(), ['js', 'jsx'], true))
+        ->filter(function ($file) {
+            $source = $file->getContents();
+
+            return str_contains($source, 'FormAdvancedSection') || preg_match('/modo avançado/iu', $source);
+        })
+        ->map(fn ($file) => $file->getRelativePathname())
+        ->values()
+        ->all();
+
+    expect($offenders)->toBe([])
+        ->and(file_exists(resource_path('js/Components/Form/FormAdvancedSection.jsx')))->toBeFalse();
 });
 
 test('venda e os usam copy correta no commercial document form', function () {
     $source = file_get_contents(resource_path('js/Pages/Commercial/Partials/CommercialDocumentForm.jsx'));
 
-    expect($source)->toContain('Cliente e itens. Canal, vendedor e validade ficam no modo avançado ou são inferidos.')
+    expect($source)->toContain('Para quem e quem vendeu. Pagamento, entrega e canal vêm depois dos itens.')
         ->and($source)->toContain('a ordem de serviço');
 });
 
@@ -211,7 +248,7 @@ test('parceiro por papel oculta chips de papel no formulario', function () {
     $source = file_get_contents(resource_path('js/Pages/Partners/Partials/PartnerForm.jsx'));
 
     expect($source)->toContain('{!partnerRole && (')
-        ->and($source)->toContain('defaultOpen={!showEssentialCreate}');
+        ->and($source)->toContain('persistKey="partner:classification"');
 });
 
 test('cockpit geral prioriza acoes e colapsa graficos', function () {

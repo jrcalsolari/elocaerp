@@ -17,6 +17,7 @@ import { commercialPipelineColumns } from '@/config/commercialDocumentListColumn
 import { reloadModalProps } from '@/utils/workspacePartialVisit';
 import { useFiscalDocumentActions } from '@/hooks/useFiscalDocumentActions';
 import { saleFiscalMenuItems } from '@/utils/saleFiscalMenu';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 
 const listOnly = ['items', 'filters', 'tqlSchema', 'fieldLabels', 'createFormProps', 'modalProps', 'kanban', 'summary', 'valueSummary'];
 
@@ -65,6 +66,8 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, createFo
         rows: items?.data ?? [],
         cancelRoute: (id) => route('commercial.documents.cancel', id),
         bulkCancelRoute: route('commercial.documents.bulk-cancel'),
+        bulkCancelPrompt: documentCancelReasonPrompt,
+        cancelPrompt: documentCancelReasonPrompt,
         entityLabel: 'venda',
         canCancelRow: (row) => row.status !== 'cancelled' && row.status !== 'completed',
         onEdit: handleEditSale,

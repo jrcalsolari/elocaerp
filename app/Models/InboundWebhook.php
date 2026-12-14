@@ -7,6 +7,7 @@ use App\Enums\InboundSignatureAlgorithm;
 use App\Enums\InboundSignatureEncoding;
 use App\Enums\InboundWebhookOperationMode;
 use App\Enums\InboundWebhookStatus;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Support\Tenancy\TenantUrl;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  */
 class InboundWebhook extends Model
 {
+    use HasStatusDefinition;
     use SoftDeletes;
 
     protected $fillable = [

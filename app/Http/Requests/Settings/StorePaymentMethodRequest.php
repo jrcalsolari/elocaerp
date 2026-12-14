@@ -21,4 +21,20 @@ class StorePaymentMethodRequest extends FormRequest
     {
         return $this->paymentMethodRules();
     }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return $this->paymentMethodMessages();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return $this->paymentMethodAttributes();
+    }
 }

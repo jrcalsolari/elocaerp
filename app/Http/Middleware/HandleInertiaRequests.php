@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Services\Authorization\DefaultModuleRolesService;
 use App\Services\Fiscal\FiscalEmissionReadinessService;
 use App\Services\Organization\CompanyOnboardingService;
+use App\Services\Status\StatusRecordPanel;
 use App\Services\Status\StatusService;
 use App\Support\Authorization\PermissionChecker;
 use App\Support\Onboarding\CompanyModuleCatalog;
@@ -73,6 +74,8 @@ class HandleInertiaRequests extends Middleware
             ],
             'construtorMenu' => $this->construtorMenu($request),
             'statusCatalogs' => $this->statusCatalogs(),
+            // Painel de situação (transições + histórico) de um registro; só vem quando a tela pede (_status_entity/_status_record).
+            'statusPanel' => Inertia::optional(fn () => $this->statusPanel($request)),
             'cockpitVoiceAgentName' => $this->cockpitVoiceAgentName($request),
             'flash' => [
                 'success' => $request->session()->get('success'),
@@ -194,6 +197,21 @@ class HandleInertiaRequests extends Middleware
         }
 
         return app(StatusService::class)->sharedCatalogs();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function statusPanel(Request $request): ?array
+    {
+        $entityType = (string) $request->input('_status_entity', '');
+        $recordId = (string) $request->input('_status_record', '');
+
+        if (! tenancy()->initialized || $entityType === '' || $recordId === '') {
+            return null;
+        }
+
+        return app(StatusRecordPanel::class)->build($entityType, $recordId, $request->user());
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Ai\Contracts\ProvidesScreenSuggestions;
 use App\Ai\Contracts\ScreenAgentDefinition;
 use App\Ai\Support\AiAssistantContext;
 use App\Ai\Support\ConversationEntityStore;
+use App\Ai\Support\ScreenActions\ScreenActionCatalog;
 use App\Models\User;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Messages\Message;
@@ -26,7 +27,7 @@ class CommercialDocumentScreenAgentDefinition implements ProvidesScreenSuggestio
 
     public function description(): Stringable|string
     {
-        return 'Agente das telas de documentos (locação, orçamento, venda, OS, compras, chamados, envios, retornos, vistorias e reservas) — consulta e análise.';
+        return 'Agente das telas de documentos (locação, orçamento, venda, OS, compras, chamados, envios, retornos, vistorias e reservas) — consulta, análise e execução das ações da tela (criar, alterar, mudar situação, faturar, converter, cancelar) com confirmação.';
     }
 
     /**
@@ -60,6 +61,36 @@ class CommercialDocumentScreenAgentDefinition implements ProvidesScreenSuggestio
      * @return list<string>
      */
     public function suggestions(AiAssistantContext $context): array
+    {
+        return array_slice([...$this->actionSuggestions($context), ...$this->querySuggestions($context)], 0, 4);
+    }
+
+    /**
+     * Pedidos de ação montados a partir das ações que a tela realmente oferece ao usuário.
+     *
+     * @return list<string>
+     */
+    private function actionSuggestions(AiAssistantContext $context): array
+    {
+        $actions = app(ScreenActionCatalog::class)->forScreen($context->route);
+        $label = mb_strtolower($context->commercialDocumentType()?->label() ?? 'documento');
+        $suggestions = [];
+
+        if (collect($actions)->contains(fn ($action, string $name) => str_ends_with($name, '.store'))) {
+            $suggestions[] = "Criar {$label} com a ajuda do assistente";
+        }
+
+        if ($context->currentRecord() !== null && collect($actions)->contains(fn ($action, string $name) => str_ends_with($name, '.transition'))) {
+            $suggestions[] = 'Mudar a situação deste registro';
+        }
+
+        return $suggestions;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function querySuggestions(AiAssistantContext $context): array
     {
         return match ($context->commercialDocumentType()?->value) {
             'quotation' => [

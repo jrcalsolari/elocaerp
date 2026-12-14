@@ -54,6 +54,12 @@ class AutoFiscalEmissionService
             return null;
         }
 
+        $reusable = $this->reusableDocument($document, $type);
+
+        if ($reusable !== null) {
+            return $this->reissue($document, $type, $mode, $reusable);
+        }
+
         try {
             if ($mode === '2') {
                 return $this->documentService->emitFromOrigin($document, $type);
@@ -63,6 +69,44 @@ class AutoFiscalEmissionService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * QA2-COM-057: NF-e rejeitada (ou rascunho) da mesma origem é reaproveitada na reemissão: o conteúdo é refeito
+     * com o documento atual (ex.: cliente trocado depois de reabrir) e o número rejeitado é mantido.
+     */
+    private function reissue(CommercialDocument $document, FiscalDocumentType $type, string $mode, FiscalDocument $reusable): ?FiscalDocument
+    {
+        try {
+            $reusable = $this->documentService->prepareRejectedForReissue($reusable);
+
+            if ((string) $reusable->status !== 'draft') {
+                return null;
+            }
+
+            $reusable = $this->billingService->createFromDocument($document->fresh(), $type, $reusable);
+
+            if ($mode === '2') {
+                return $this->documentService->emitFromOrigin($document, $type);
+            }
+
+            return $reusable;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function reusableDocument(CommercialDocument $document, FiscalDocumentType $type): ?FiscalDocument
+    {
+        if (! $document->exists) {
+            return null;
+        }
+
+        return $document->fiscalDocuments()
+            ->where('type', $type)
+            ->whereIn('status', ['draft', 'rejected'])
+            ->latest()
+            ->first();
     }
 
     protected function hasActiveFiscalDocument(CommercialDocument $document, FiscalDocumentType $type): bool

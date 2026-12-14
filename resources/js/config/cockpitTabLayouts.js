@@ -246,6 +246,21 @@ export const cockpitTabLayouts = {
             },
         ],
     },
+    ia: {
+        sections: [
+            {
+                id: 'consumo',
+                gridColumns: 4,
+                widgetKeys: ['ai_tokens_month', 'ai_cost_month', 'ai_calls_month', 'ai_cost_last_month'],
+                widgetSizes: {
+                    ai_tokens_month: 'hero',
+                    ai_cost_month: 'lg',
+                    ai_calls_month: 'md',
+                    ai_cost_last_month: 'md',
+                },
+            },
+        ],
+    },
 };
 
 export function getTabLayout(tabId) {

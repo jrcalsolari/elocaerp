@@ -229,6 +229,24 @@ export default function PriceTableItemsEditor({
         return () => observer.disconnect();
     }, [items.length, filter, brackets.length]);
 
+    // QA2-X-005: a lista é virtualizada (linha de altura fixa), então o erro de cada item aparece num resumo
+    // dentro do editor, com o produto e a mensagem, e não só como borda vermelha ou num aviso atrás do overlay.
+    const itemErrors = useMemo(() => Object.entries(errors ?? {})
+        .map(([key, message]) => {
+            const match = key.match(/^items\.(\d+)\./);
+
+            if (!match) {
+                return null;
+            }
+
+            const index = Number(match[1]);
+            const text = Array.isArray(message) ? message[0] : message;
+
+            return { key, index, product: items[index] ? productLabel(items[index]) : `Item ${index + 1}`, text };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.index - b.index), [errors, items]);
+
     const totalHeight = filteredItems.length * ROW_HEIGHT;
     const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
     const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
@@ -313,6 +331,26 @@ export default function PriceTableItemsEditor({
                         </div>
                     </div>
 
+                    {itemErrors.length > 0 && (
+                        <div
+                            role="alert"
+                            data-price-table-item-errors="true"
+                            className="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
+                        >
+                            <ul className="space-y-0.5">
+                                {itemErrors.slice(0, 5).map((entry) => (
+                                    <li key={entry.key}>
+                                        <i className="fa-solid fa-circle-exclamation mr-1" aria-hidden />
+                                        <span className="font-medium">{entry.product}:</span> {entry.text}
+                                    </li>
+                                ))}
+                            </ul>
+                            {itemErrors.length > 5 && (
+                                <p className="mt-1">Mais {itemErrors.length - 5} erro(s) nos itens.</p>
+                            )}
+                        </div>
+                    )}
+
                     <div
                         ref={scrollRef}
                         className="min-h-0 flex-1 overflow-auto"
@@ -395,6 +433,7 @@ export default function PriceTableItemsEditor({
                                                             <CurrencyInput
                                                                 size="lg"
                                                                 className={getFieldError(errors, `items.${sourceIndex}.unit_price`) ? inputErrorClasses : ''}
+                                                                title={getFieldError(errors, `items.${sourceIndex}.unit_price`) || undefined}
                                                                 value={alignedItem.unit_price}
                                                                 aria-label="Preço"
                                                                 onChange={(e) => updateItem(sourceIndex, { unit_price: e.target.value })}

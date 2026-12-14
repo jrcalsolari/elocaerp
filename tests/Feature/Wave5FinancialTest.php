@@ -337,7 +337,7 @@ test('onda 5: usuário autenticado pode estornar recebimentos em lote de título
         'reason' => 'Teste estorno lote',
     ]);
 
-    $response->assertRedirect()->assertSessionHas('success', 'Recebimentos estornados.');
+    $response->assertRedirect()->assertSessionHas('success', '1 recebimento estornado.');
     expect($title->fresh()->status)->toBe('open');
 });
 
@@ -378,7 +378,7 @@ test('onda 5: estorno em lote de dois recebíveis manuais da mesma baixa', funct
         'reason' => 'Teste estorno lote mesma baixa',
     ]);
 
-    $response->assertRedirect()->assertSessionHas('success', 'Recebimentos estornados.');
+    $response->assertRedirect()->assertSessionHas('success', '2 recebimentos estornados.');
     expect($first->fresh()->status)->toBe('open')
         ->and($second->fresh()->status)->toBe('open');
 });
@@ -412,11 +412,12 @@ test('onda 5: estorno em lote de contas a pagar retorna toast de pagamentos', fu
         'reason' => 'Teste estorno CP',
     ]);
 
-    $response->assertRedirect()->assertSessionHas('success', 'Pagamentos estornados.');
+    $response->assertRedirect()->assertSessionHas('success', '1 pagamento estornado.');
     expect($title->fresh()->status)->toBe('open');
 });
 
-test('onda 5: usuário autenticado não pode estornar recebimento de título com documento de origem', function () {
+// QA2-FIN-006 (RN-FIN-03/04): o estorno da baixa é permitido, com motivo, também em título de documento de origem.
+test('onda 5: usuário autenticado estorna em lote a baixa de título com documento de origem', function () {
     actingAsTenantUser();
 
     $document = CommercialDocument::query()->create([
@@ -443,11 +444,11 @@ test('onda 5: usuário autenticado não pode estornar recebimento de título com
 
     $response = $this->post(route('financial.settlements.bulk-reverse'), [
         'ids' => [$title->id],
-        'reason' => 'Tentativa inválida',
+        'reason' => 'Boleto devolvido',
     ]);
 
-    $response->assertRedirect()->assertSessionHasErrors('reverse');
-    expect($title->fresh()->status)->toBe('paid');
+    $response->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success', '1 recebimento estornado.');
+    expect($title->fresh()->status)->toBe('open');
 });
 
 test('onda 5: cards-resumo recalculam com filtro de período', function () {

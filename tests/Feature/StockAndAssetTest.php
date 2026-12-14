@@ -3,10 +3,12 @@
 use App\Enums\ControlMode;
 use App\Enums\StockMovementType;
 use App\Models\Asset;
+use App\Models\AssetType;
 use App\Models\Product;
 use App\Models\StockBalance;
 use App\Models\StockMovement;
 use App\Models\Warehouse;
+use App\Services\Stock\StockLedger;
 use App\Services\Stock\StockService;
 use Database\Seeders\DatabaseSeeder;
 
@@ -474,28 +476,12 @@ test('usuário autenticado pode acessar detalhe do bem seriado', function () {
 
     $response = $this->get(route('products.assets.show', [$product, $asset]));
 
-    $response->assertRedirect(route('products.edit', $product))
+    // QA2-X-019: a URL direta abre Equipamentos com o bem no overlay.
+    $response->assertRedirect(route('products.equipments.index'))
         ->assertSessionHas('workspace_modal', [
             'type' => 'show',
             'recordId' => $asset->id,
-            'data' => ['tab' => 'bens'],
-            'reloadOnly' => [
-                'initialTab',
-                'assets',
-                'assetFilters',
-                'assetTqlSchema',
-                'assetFieldLabels',
-                'assetModalProps',
-                'assetWarehouses',
-                'assetBranches',
-                'assetTypes',
-                'assetRequiredFields',
-                'assetCustomFieldDefinitions',
-                'assetStatusCatalog',
-                'productLabels',
-                'printConfigs',
-                'labelFieldCatalog',
-            ],
+            'data' => [],
         ]);
 });
 
@@ -671,4 +657,44 @@ test('painel de movimentações concorda o verbo com a quantidade líquida', fun
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('dashboard.insights.0.body', 'Saíram 2 a mais do que entraram.'));
+});
+
+test('saldo corrido dos bens seriados conta só o que está na prateleira do depósito', function () {
+    actingAsTenantUser();
+
+    withTenant(function () {
+        $warehouse = Warehouse::query()->where('active', true)->first();
+        $product = Product::query()->create([
+            'sku' => 'QA-SER-'.substr(uniqid(), -8),
+            'name' => 'Gerador saldo corrido QA',
+            'control_mode' => ControlMode::Serialized,
+            'rental_enabled' => true,
+        ]);
+        $assets = collect(range(1, 3))->map(fn (int $index) => Asset::query()->create([
+            'product_id' => $product->id,
+            'asset_type_id' => AssetType::query()->value('id'),
+            'serial_number' => "QA-SC-{$index}-".uniqid(),
+            'status' => 'available',
+            'warehouse_id' => $warehouse->id,
+        ]));
+        Asset::query()->create([
+            'product_id' => $product->id,
+            'asset_type_id' => AssetType::query()->value('id'),
+            'serial_number' => 'QA-SC-CLIENTE-'.uniqid(),
+            'status' => 'with_client',
+            'warehouse_id' => $warehouse->id,
+        ]);
+        $ledger = app(StockLedger::class);
+
+        $firstExit = $ledger->recordAssetExit($assets[0], StockMovementType::Exit);
+        $assets[0]->update(['status' => 'with_client']);
+        $secondExit = $ledger->recordAssetExit($assets[1], StockMovementType::Exit);
+        $assets[1]->update(['status' => 'with_client']);
+        $assets[0]->update(['status' => 'available']);
+        $entry = $ledger->recordAssetEntry($assets[0]->fresh());
+
+        expect((float) $firstExit->balance_after)->toBe(2.0)
+            ->and((float) $secondExit->balance_after)->toBe(1.0)
+            ->and((float) $entry->balance_after)->toBe(2.0);
+    });
 });

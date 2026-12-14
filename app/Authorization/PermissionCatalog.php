@@ -376,7 +376,10 @@ final class PermissionCatalog
                 'key' => 'inicio',
                 'label' => 'Início',
                 'resources' => [
-                    self::resource('cockpit', 'Cockpit', 'cockpit', [['key' => 'view', 'label' => 'Visualizar painel e drilldowns']]),
+                    self::resource('cockpit', 'Cockpit', 'cockpit', [
+                        ['key' => 'view', 'label' => 'Visualizar painel e drilldowns'],
+                        ['key' => 'ai_usage', 'label' => 'Ver consumo de IA (tokens e valores)'],
+                    ]),
                 ],
             ],
             [
@@ -940,7 +943,10 @@ final class PermissionCatalog
                         'settings.statuses',
                         'Situações',
                         'settings.statuses',
-                        self::crudActions(),
+                        [
+                            ...self::crudActions(),
+                            ['key' => 'workflow', 'label' => 'Configurar fluxo de transições'],
+                        ],
                     ),
                     self::resource(
                         'settings.chart_of_accounts',

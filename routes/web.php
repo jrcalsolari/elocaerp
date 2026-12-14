@@ -89,6 +89,7 @@ use App\Http\Controllers\Partner\RepresentativePartnerController;
 use App\Http\Controllers\Partner\SupplierPartnerController;
 use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\Platform\ActivationController;
+use App\Http\Controllers\Platform\AiUsageController;
 use App\Http\Controllers\Platform\BankReconciliationController;
 use App\Http\Controllers\Platform\FieldLicenseBillingController;
 use App\Http\Controllers\Platform\InboundWebhookController;
@@ -134,6 +135,7 @@ use App\Http\Controllers\Settings\StatusDefinitionController;
 use App\Http\Controllers\Settings\UserController;
 use App\Http\Controllers\Settings\WarehouseController;
 use App\Http\Controllers\Site\SiteController;
+use App\Http\Controllers\Status\StatusTransitionController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\TemporaryUploadController;
 use Illuminate\Support\Facades\Route;
@@ -162,6 +164,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/tenants', [TenantController::class, 'store'])->name('tenants.store');
         Route::put('/tenants/{tenant}', [TenantController::class, 'update'])->name('tenants.update');
         Route::delete('/tenants/{tenant}', [TenantController::class, 'destroy'])->name('tenants.destroy');
+        Route::get('/ai-usage', [AiUsageController::class, 'index'])->name('ai-usage.index');
+        Route::post('/ai-usage/detail', [AiUsageController::class, 'detail'])->name('ai-usage.detail');
+        Route::post('/ai-usage/pricings', [AiUsageController::class, 'storePricing'])->name('ai-usage.pricings.store');
         Route::get('/field-billing', [FieldLicenseBillingController::class, 'index'])->name('field-billing.index');
         Route::post('/field-billing/{fieldLicenseBillingEntry}/issue-financial-title', [FieldLicenseBillingController::class, 'issueFinancialTitle'])
             ->name('field-billing.issue-financial-title');
@@ -325,6 +330,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/products/{product}/assets/{asset}', [AssetController::class, 'update'])->name('products.assets.update');
         Route::delete('/products/{product}/assets/{asset}', [AssetController::class, 'destroy'])->name('products.assets.destroy');
         Route::post('/products/{product}/assets/{asset}/transition', [AssetController::class, 'transition'])->name('products.assets.transition');
+        Route::post('/products/{product}/assets/{asset}/reverse-sale', [AssetController::class, 'reverseSale'])->name('products.assets.reverse-sale');
         Route::post('/products/{product}/assets/{asset}/transfer', [AssetController::class, 'transfer'])->name('products.assets.transfer');
         Route::post('/products/{product}/assets/{asset}/meters', [AssetController::class, 'storeMeter'])->name('products.assets.meters.store');
         Route::get('/products/{product}/assets/{asset}', [AssetController::class, 'show'])->name('products.assets.show');
@@ -419,6 +425,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/contract-templates/{contractTemplate}', [ContractTemplateController::class, 'destroy'])->name('contract-templates.destroy');
         });
 
+        // Motor de situações: mudança de situação de qualquer módulo (autoriza pela permissão de alterar o registro).
+        Route::post('/status-transitions', [StatusTransitionController::class, 'store'])->name('status-transitions.store');
+
         Route::prefix('settings')->name('settings.')->group(function () {
             Route::get('/sla-policies/export', [SlaPolicyController::class, 'export'])->name('sla-policies.export');
             Route::get('/sla-policies', [SlaPolicyController::class, 'index'])->name('sla-policies.index');
@@ -431,6 +440,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/statuses', [StatusDefinitionController::class, 'index'])->name('statuses.index');
             Route::post('/statuses', [StatusDefinitionController::class, 'store'])->name('statuses.store');
             Route::post('/statuses/bulk-destroy', [StatusDefinitionController::class, 'bulkDestroy'])->name('statuses.bulk-destroy');
+            Route::put('/statuses/workflow', [StatusDefinitionController::class, 'updateWorkflow'])->name('statuses.workflow.update');
+            Route::post('/statuses/reorder', [StatusDefinitionController::class, 'reorder'])->name('statuses.reorder');
+            Route::post('/statuses/{statusDefinition}/initial', [StatusDefinitionController::class, 'makeInitial'])->name('statuses.initial');
+            Route::post('/statuses/{statusDefinition}/base-default', [StatusDefinitionController::class, 'makeBaseDefault'])->name('statuses.base-default');
             Route::put('/statuses/{statusDefinition}', [StatusDefinitionController::class, 'update'])->name('statuses.update');
             Route::delete('/statuses/{statusDefinition}', [StatusDefinitionController::class, 'destroy'])->name('statuses.destroy');
 
@@ -613,6 +626,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/rentals', [CommercialDocumentController::class, 'storeRental'])->name('rentals.store');
             Route::put('/rentals/{commercialDocument}', [CommercialDocumentController::class, 'updateRental'])->name('rentals.update');
             Route::post('/rentals/{commercialDocument}/assign-assets', [CommercialDocumentController::class, 'assignRentalAssets'])->name('rentals.assign-assets');
+            Route::put('/rentals/{commercialDocument}/billing-schedule', [CommercialDocumentController::class, 'defineRentalBillingSchedule'])->name('rentals.billing-schedule');
             Route::post('/rentals/{commercialDocument}/transition', [CommercialDocumentController::class, 'transitionRental'])->name('rentals.transition');
             Route::get('/quotations/create', [CommercialDocumentController::class, 'createQuotation'])->name('quotations.create');
             Route::post('/quotations', [CommercialDocumentController::class, 'storeQuotation'])->name('quotations.store');

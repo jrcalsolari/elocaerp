@@ -1,3 +1,5 @@
+import { formatQty } from '@/utils/quantity';
+import StatusTransitionMenu from '@/Components/Status/StatusTransitionMenu';
 import StatusBadge from '@/Components/StatusBadge';
 import {
     RecordShowHero,
@@ -20,6 +22,7 @@ import { formatDate, formatDateTime } from '@/utils/datetime';
 import { router, usePage } from '@inertiajs/react';
 import { buildRentalCancelConfirmOptions } from '@/utils/rentalCancelConfirm';
 import RentalAssignAssetsPanel from '@/Pages/Commercial/Documents/Partials/RentalAssignAssetsPanel';
+import RentalBillingSchedulePanel from '@/Pages/Commercial/Documents/Partials/RentalBillingSchedulePanel';
 import { useCallback, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { queueWorkspaceModal } from '@/utils/pendingWorkspaceModal';
@@ -109,14 +112,18 @@ export default function RentalShowPanel({
     canCancel = false,
     cancelAssessment = null,
     canAssignAssets = false,
+    canDefineBillingSchedule = false,
     operationalProgress = null,
     pendingInspectionsCount = 0,
     pendingBillingCyclesCount = 0,
+    expiredWithoutShipment = false,
+    cancellationReason = null,
     onClose,
 }) {
     const confirm = useConfirm();
     const [cancelBlockMessage, setCancelBlockMessage] = useState(null);
-    const pageCancelError = usePage().props.errors?.cancel;
+    const pageErrors = usePage().props.errors;
+    const pageCancelError = pageErrors?.cancel ?? pageErrors?.reason;
     const cancelErrorMessage = cancelBlockMessage
         ?? (Array.isArray(pageCancelError) ? pageCancelError[0] : pageCancelError);
 
@@ -149,14 +156,18 @@ export default function RentalShowPanel({
 
     const nextActions = useMemo(() => {
         const actions = [];
-
-        if (operationalProgress?.can_ship) {
-            actions.push({
+        // QA2-COM-019: vencida sem envio não sugere "Enviar"; o aviso sugere reprogramar ou cancelar.
+        const shipAction = operationalProgress?.can_ship
+            ? {
                 key: 'ship',
-                label: 'Enviar',
-                tone: 'primary',
+                label: expiredWithoutShipment ? 'Enviar mesmo assim' : 'Enviar',
+                tone: expiredWithoutShipment ? 'secondary' : 'primary',
                 onClick: () => openWorkspaceCreate('operation.shipments.index', rental.id),
-            });
+            }
+            : null;
+
+        if (shipAction && !expiredWithoutShipment) {
+            actions.push(shipAction);
         }
 
         if (operationalProgress?.can_return) {
@@ -198,8 +209,13 @@ export default function RentalShowPanel({
             });
         }
 
+        if (shipAction && expiredWithoutShipment) {
+            actions.push(shipAction);
+        }
+
         return actions;
     }, [
+        expiredWithoutShipment,
         openWorkspaceCreate,
         operationalProgress?.can_return,
         operationalProgress?.can_ship,
@@ -221,13 +237,19 @@ export default function RentalShowPanel({
             return;
         }
 
+        // RN-AUD-05 (QA2-COM-025): o diálogo pede o motivo; o confirm devolve o texto digitado.
+        const reason = typeof accepted === 'string' ? accepted : '';
+
         router.post(
             route('commercial.documents.cancel', rental.id),
-            onClose && rental?.id ? { _modal: 'show-rental', _record: rental.id } : {},
+            {
+                reason,
+                ...(onClose && rental?.id ? { _modal: 'show-rental', _record: rental.id } : {}),
+            },
             {
                 preserveScroll: true,
                 onSuccess: (page) => {
-                    const message = page.props.errors?.cancel;
+                    const message = page.props.errors?.cancel ?? page.props.errors?.reason;
                     setCancelBlockMessage(
                         message ? (Array.isArray(message) ? message[0] : message) : null,
                     );
@@ -274,7 +296,7 @@ export default function RentalShowPanel({
     const leadAction = heroPrimaryTransition
         ? { key: 'hero-transition', label: transitionLabelOf(heroPrimaryTransition), icon: 'circle-check', variant: 'primary', onClick: () => handleTransition(heroPrimaryTransition.value) }
         : nextActions[0]
-            ? { key: nextActions[0].key, label: nextActions[0].label, variant: nextActions[0].tone === 'primary' ? 'primary' : undefined, onClick: nextActions[0].onClick }
+            ? { key: nextActions[0].key, label: nextActions[0].label, variant: nextActions[0].tone === 'primary' && !expiredWithoutShipment ? 'primary' : undefined, onClick: nextActions[0].onClick }
             : primaryTransition
                 ? { key: 'primary-transition', label: transitionLabelOf(primaryTransition), variant: 'primary', onClick: () => handleTransition(primaryTransition.value) }
                 : null;
@@ -314,12 +336,17 @@ export default function RentalShowPanel({
                 title={rental.number || 'Locação'}
                 subtitle={customerParty?.partner?.name ?? 'Cliente não informado'}
                 badge={(
-                    <StatusBadge
+                    <StatusTransitionMenu
+                        entityType="rental"
+                        recordId={rental.id}
+                        onChanged={reloadRental}
+                        fallback={<StatusBadge
                         entityType="rental"
                         value={rental.status}
                         labels={commercialDocumentStatusLabels}
                         tones={commercialDocumentStatusTones}
                         size="lg"
+                    />}
                     />
                 )}
                 meta={[
@@ -337,7 +364,16 @@ export default function RentalShowPanel({
                 actions={heroActions}
             />
 
-            {awaitingApproval && approvalTransition ? (
+            {rental.status === 'cancelled' && cancellationReason ? (
+                <FormAlert tone="warning">
+                    Cancelada. Motivo: <strong>{cancellationReason}</strong>
+                </FormAlert>
+            ) : expiredWithoutShipment ? (
+                <FormAlert tone="warning">
+                    Vencida sem envio: o período terminou em <strong>{formatDate(rental.end_date)}</strong> e nada saiu do pátio.
+                    {' '}A reserva não segura mais os itens na disponibilidade. Reprograme o período ou cancele a locação; envie só se o cliente ainda vai receber.
+                </FormAlert>
+            ) : awaitingApproval && approvalTransition ? (
                 <FormAlert tone="info">
                     Próxima ação sugerida: <strong>Aprovar</strong> — libera faturamento, envio e O.S. do contrato.
                 </FormAlert>
@@ -412,13 +448,17 @@ export default function RentalShowPanel({
                     <RentalAssignAssetsPanel rental={rental} onClose={onClose} />
                 ) : null}
 
+                {canDefineBillingSchedule ? (
+                    <RentalBillingSchedulePanel rental={rental} onClose={onClose} />
+                ) : null}
+
                 <ShowSection title="Itens" icon="boxes-stacked" count={rental.items?.length ?? 0} flush>
                     <ShowTable
                         rows={rental.items ?? []}
                         empty="Nenhum item."
                         columns={[
                             { key: 'product', label: 'Produto', render: (item) => <span className="font-medium">{item.product?.name ?? item.description ?? '—'}</span> },
-                            { key: 'quantity', label: 'Qtd', align: 'end', render: (item) => item.quantity ?? '—' },
+                            { key: 'quantity', label: 'Qtd', align: 'end', render: (item) => formatQty(item.quantity) },
                             { key: 'unit_price', label: 'Unitário', align: 'end', render: (item) => formatMoney(item.unit_price) },
                             { key: 'total', label: 'Total', align: 'end', render: (item) => <span className="font-semibold">{formatMoney(item.total)}</span> },
                         ]}

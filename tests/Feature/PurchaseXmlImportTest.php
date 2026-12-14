@@ -137,7 +137,7 @@ test('import xml permite reimportar após cancelar compra confirmada', function 
         'status' => 'approved',
     ])->assertRedirect();
 
-    $this->post(route('commercial.documents.cancel', $purchase->id))
+    $this->post(route('commercial.documents.cancel', $purchase->id), ['reason' => 'Teste de cancelamento'])
         ->assertRedirect()
         ->assertSessionHas('success');
 

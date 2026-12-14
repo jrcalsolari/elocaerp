@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Branch;
+use App\Models\TenantSetting;
 use App\Services\Platform\PdvSettingService;
 use Database\Seeders\DatabaseSeeder;
 
@@ -9,31 +11,29 @@ beforeEach(function () {
     $this->seed(DatabaseSeeder::class);
 });
 
-test('configuracoes pdv rejeitam emitir automaticamente stub', function () {
+test('configuracoes pdv ignoram o antigo modo global de NFC-e', function () {
     actingAsTenantUser();
 
     $this->put(route('settings.pdv-settings.update'), [
-        'emit_nfce_mode' => '2',
-    ])->assertSessionHasErrors('emit_nfce_mode');
+        'emit_nfce_mode' => '1',
+    ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success');
+
+    expect(app(PdvSettingService::class)->all())->not->toHaveKey('emit_nfce_mode')
+        ->and(TenantSetting::query()->where('key', 'pdv.emit_nfce_mode')->exists())->toBeFalse()
+        ->and(Branch::query()->where('nfce_emission_enabled', true)->exists())->toBeFalse();
 });
 
-test('configuracoes pdv salvam modo desabilitado', function () {
-    actingAsTenantUser();
-
-    $this->put(route('settings.pdv-settings.update'), [
-        'emit_nfce_mode' => '0',
-    ])->assertRedirect()->assertSessionHas('success');
-
-    expect(app(PdvSettingService::class)->all()['emit_nfce_mode'])->toBe('0');
-});
-
-test('tela de configuracoes pdv nao oferece stub v1', function () {
+test('tela de configuracoes pdv mostra que a NFC-e e configurada por filial', function () {
     actingAsTenantUser();
 
     $this->get(route('settings.pdv-settings.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('Settings/Pdv/Index')
-            ->where('settings.emit_nfce_mode', fn ($mode) => in_array((string) $mode, ['0', '1'], true))
+            ->missing('settings.emit_nfce_mode')
+            ->has('nfceBranches.0', fn ($branch) => $branch
+                ->hasAll(['id', 'name'])
+                ->where('nfce_emission_enabled', false)
+            )
         );
 });

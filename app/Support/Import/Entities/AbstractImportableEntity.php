@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Support\Import\Entities;
 
 use App\Enums\EntityType;
-use App\Services\Status\StatusDefinitionService;
 use App\Support\Import\ImportableEntity;
+use App\Support\Status\StatusBehaviorResolver;
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
 
@@ -81,11 +81,15 @@ abstract class AbstractImportableEntity implements ImportableEntity
             return null;
         }
 
-        $key = $status instanceof BackedEnum ? (string) $status->value : (string) $status;
-        $definition = app(StatusDefinitionService::class)->find($entityType, $key);
+        $resolver = app(StatusBehaviorResolver::class);
 
-        return $definition !== null && $definition->blocks_editing
-            ? "Situação \"{$definition->label}\" não permite alteração."
-            : null;
+        if (! $resolver->recordBlocksEditing($record, $entityType)) {
+            return null;
+        }
+
+        $key = $status instanceof BackedEnum ? (string) $status->value : (string) $status;
+        $label = $resolver->definitionForRecord($record)?->label ?? $resolver->definition($entityType, $key)?->label ?? $key;
+
+        return "Situação \"{$label}\" não permite alteração.";
     }
 }

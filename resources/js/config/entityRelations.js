@@ -5,6 +5,9 @@ import { formatProductLabel } from '@/utils/productLabel';
 /**
  * Metadados de campos de entidade — espelha config/relation_entities.php
  */
+/** Autocomplete de documento novo: só parceiros ativos (RN-PAR-05, QA2-COM-031). */
+export const ACTIVE_PARTNERS_ONLY = Object.freeze({ active_only: 1 });
+
 export const entityRelations = {
     productUnit: {
         label: 'Unidade',
@@ -313,7 +316,8 @@ export const entityRelations = {
         optionsProp: 'returns',
         valueKey: 'id',
         recordKey: 'id',
-        getLabel: (item) => `Retorno #${item.id}`,
+        // QA2-COM-029: rótulo legível (locação + data) vindo do backend; o uuid nunca aparece.
+        getLabel: (item) => item.label ?? (item.number ? `Retorno ${item.number}` : 'Retorno'),
         kind: 'returnEntry',
         modalSize: 'fullscreen',
         formKey: 'returnEntry',

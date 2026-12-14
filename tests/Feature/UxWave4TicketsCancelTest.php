@@ -5,6 +5,7 @@ use App\Models\Branch;
 use App\Models\CommercialDocument;
 use App\Models\Partner;
 use App\Models\SlaPolicy;
+use App\Models\TenantSetting;
 use App\Services\Operation\TicketService;
 use Database\Seeders\DatabaseSeeder;
 
@@ -59,10 +60,12 @@ test('listagem de chamados aceita filtro sla_card e devolve sla_state', function
             ->has('items.data'));
 });
 
-test('settings PDV rejeitam modo automatico stub', function () {
+test('settings PDV nao gravam modo de NFC-e (configuracao por filial)', function () {
     actingAsTenantUser();
 
     $this->put(route('settings.pdv-settings.update'), [
         'emit_nfce_mode' => '2',
-    ])->assertSessionHasErrors('emit_nfce_mode');
+    ])->assertSessionHasNoErrors();
+
+    expect(TenantSetting::query()->where('key', 'pdv.emit_nfce_mode')->exists())->toBeFalse();
 });

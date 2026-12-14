@@ -5,14 +5,17 @@ import FormActions from '@/Components/Form/FormActions';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import { textareaClasses } from '@/config/formClasses';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
+import { optionLabel } from '@/utils/formSummary';
 import SecondaryButton from '@/Components/SecondaryButton';
 import TextInput from '@/Components/TextInput';
 import PagedOperationalItems from '@/Components/Operation/PagedOperationalItems';
 import ShipmentAssetField from '@/Pages/Operation/Shipments/Partials/ShipmentAssetField';
 import ShipmentRentalSearchPicker from '@/Pages/Operation/Shipments/Partials/ShipmentRentalSearchPicker';
 import ShipmentSummaryPanel from '@/Pages/Operation/Shipments/Partials/ShipmentSummaryPanel';
-import { hideWhenSingleOption, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
+import { hasChoice, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
 import { formatQty } from '@/utils/quantity';
 import { applyRelationTransform, relationOnSuccess } from '@/utils/relationSubmit';
 import { useForm } from '@inertiajs/react';
@@ -300,6 +303,36 @@ export function ShipmentCreateForm({
 
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-4">
+                    <FormContextBar
+                        items={[
+                            {
+                                key: 'branch_id',
+                                id: 'branch_id',
+                                label: 'Filial',
+                                icon: 'building',
+                                relationKey: 'branch',
+                                value: data.branch_id ?? '',
+                                options: branches,
+                                onChange: (val) => setData('branch_id', val || null),
+                                error: errors.branch_id,
+                                hidden: !hasChoice(branches),
+                            },
+                            {
+                                key: 'warehouse_id',
+                                id: 'warehouse_id',
+                                label: 'Sai do depósito',
+                                icon: 'warehouse',
+                                relationKey: 'warehouse',
+                                value: data.warehouse_id ?? '',
+                                options: warehouses,
+                                onChange: (val) => setData('warehouse_id', val || null),
+                                allowEmpty: !requiresWarehouse,
+                                error: errors.warehouse_id,
+                                hidden: !hasChoice(warehouses) && !errors.warehouse_id,
+                            },
+                        ]}
+                    />
+
                     <FormSection
                         title="O que sai hoje"
                         icon="truck"
@@ -338,61 +371,7 @@ export function ShipmentCreateForm({
                             <p className="mb-3 text-sm text-red-600">{errors.commercial_document_id}</p>
                         )}
 
-                        {!hideWhenSingleOption(warehouses, showEssentialCreate) && (
-                            <FormGrid>
-                                <FormField
-                                    label="Depósito origem"
-                                    htmlFor="warehouse_id"
-                                    span={6}
-                                    required={requiresWarehouse}
-                                    error={errors.warehouse_id}
-                                >
-                                    <EntityRelationField
-                                        relationKey="warehouse"
-                                        value={data.warehouse_id ?? ''}
-                                        onChange={(val) => setData('warehouse_id', val || null)}
-                                        options={warehouses}
-                                        allowEmpty
-                                    />
-                                </FormField>
-                            </FormGrid>
-                        )}
                     </FormSection>
-
-                    <FormAdvancedSection description="Filial, depósito, transportadora e observações.">
-                        <FormGrid>
-                            {!hideWhenSingleOption(branches, showEssentialCreate) && (
-                                <FormField label="Filial" htmlFor="branch_id" span={4}>
-                                    <EntityRelationField
-                                        relationKey="branch"
-                                        value={data.branch_id ?? ''}
-                                        onChange={(val) => setData('branch_id', val || null)}
-                                        options={branches}
-                                        allowEmpty
-                                    />
-                                </FormField>
-                            )}
-                            {!hideWhenSingleOption(carriers, showEssentialCreate) && (
-                                <FormField label="Transportadora" htmlFor="carrier_id" span={4}>
-                                    <EntityRelationField
-                                        relationKey="carrier"
-                                        value={data.carrier_id ?? ''}
-                                        onChange={(val) => setData('carrier_id', val || null)}
-                                        options={carriers}
-                                        allowEmpty
-                                    />
-                                </FormField>
-                            )}
-                            <FormField label="Observações" htmlFor="notes" span={12}>
-                                <textarea
-                                    value={data.notes}
-                                    onChange={(e) => setData('notes', e.target.value)}
-                                    rows={2}
-                                    className="block w-full rounded-md border-gray-300 text-sm dark:border-gray-600 dark:bg-gray-800"
-                                />
-                            </FormField>
-                        </FormGrid>
-                    </FormAdvancedSection>
 
                     <div data-tour-section="itens" className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
                         <div className="border-b border-gray-100 px-4 py-3 dark:border-gray-800">
@@ -479,6 +458,42 @@ export function ShipmentCreateForm({
                             }}
                         </PagedOperationalItems>
                     </div>
+
+                    <FormDetailSection
+                        title="Transporte e observações"
+                        icon="truck-fast"
+                        persistKey="shipment:transport"
+                        errors={errors}
+                        fields={['carrier_id', 'notes']}
+                        summary={[
+                            { label: 'Transportadora', value: optionLabel(carriers, data.carrier_id) },
+                            data.notes ? 'Com observações' : null,
+                        ]}
+                    >
+                        <FormGrid>
+                            {carriers.length > 0 && (
+                                <FormField label="Transportadora" htmlFor="carrier_id" span={6} error={errors.carrier_id}>
+                                    <EntityRelationField
+                                        relationKey="carrier"
+                                        id="carrier_id"
+                                        value={data.carrier_id ?? ''}
+                                        onChange={(val) => setData('carrier_id', val || null)}
+                                        options={carriers}
+                                        allowEmpty
+                                    />
+                                </FormField>
+                            )}
+                            <FormField label="Observações" htmlFor="notes" span={12} error={errors.notes}>
+                                <textarea
+                                    id="notes"
+                                    value={data.notes}
+                                    onChange={(e) => setData('notes', e.target.value)}
+                                    rows={2}
+                                    className={textareaClasses}
+                                />
+                            </FormField>
+                        </FormGrid>
+                    </FormDetailSection>
                 </div>
 
                 <div className="hidden lg:block">

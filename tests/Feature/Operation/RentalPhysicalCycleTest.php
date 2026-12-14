@@ -85,6 +85,50 @@ test('retorno de locação atualiza estoque e status da locação', function () 
     });
 });
 
+test('retorno de locação parcialmente enviada vai para parcialmente retornada', function () {
+    withTenant(function () {
+        $warehouse = Warehouse::query()->where('active', true)->firstOrFail();
+        $product = Product::query()->create([
+            'sku' => 'PHY-PARC-'.uniqid(),
+            'name' => 'Produto envio parcial',
+            'control_mode' => ControlMode::QuantityUntracked,
+            'tracks_stock' => false,
+            'rental_enabled' => true,
+            'sale_enabled' => false,
+            'status' => 'active',
+        ]);
+        $rental = CommercialDocument::query()->create([
+            'type' => CommercialDocumentType::Rental,
+            'status' => 'approved',
+            'number' => 'LOC-PARC-'.uniqid(),
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDays(7)->toDateString(),
+            'subtotal' => 100,
+            'total' => 100,
+        ]);
+        $rental->attachParty(Partner::query()->where('is_client', true)->firstOrFail()->id, 'customer');
+        $rental->items()->create(['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 50, 'total' => 100, 'sort_order' => 0]);
+
+        app(ShipmentService::class)->create([
+            'commercial_document_id' => $rental->id,
+            'warehouse_id' => $warehouse->id,
+            'scheduled_date' => now()->toDateString(),
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ]);
+        $statusAfterShipment = $rental->fresh()->status;
+
+        app(ReturnService::class)->create([
+            'commercial_document_id' => $rental->id,
+            'warehouse_id' => $warehouse->id,
+            'returned_at' => now()->toDateString(),
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'condition' => 'good']],
+        ]);
+
+        expect((string) ($statusAfterShipment->value ?? $statusAfterShipment))->toBe('partially_shipped')
+            ->and((string) ($rental->fresh()->status->value ?? $rental->fresh()->status))->toBe('partially_returned');
+    });
+});
+
 test('retorno agendado não tira o equipamento da posse do cliente', function () {
     withTenant(function () {
         $warehouse = Warehouse::query()->where('active', true)->firstOrFail();

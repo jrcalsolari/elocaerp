@@ -20,6 +20,16 @@ class TransitionCommercialDocumentRequest extends FormRequest
     {
         return [
             'status' => ['required', 'string', Rule::enum(CommercialDocumentStatus::class)],
+            // QA2-COM-055 (RN-AUD-05): cancelar pela situação pede o mesmo motivo do "Cancelar" (o serviço exige).
+            'reason' => ['nullable', 'string', 'min:3', 'max:1000'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return ['reason' => 'motivo do cancelamento'];
     }
 }

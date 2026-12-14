@@ -5,10 +5,12 @@ import FormGrid from '@/Components/Form/FormGrid';
 import PersonPicker from '@/Components/Form/PersonPicker';
 import Select from '@/Components/Form/Select';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
+import { optionLabel } from '@/utils/formSummary';
 import FileDropzone from '@/Components/FileDropzone';
 import TextInput from '@/Components/TextInput';
-import { hideWhenSingleOption, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
+import { hasChoice } from '@/hooks/useEssentialCreateMode';
 import TicketSummaryPanel from '@/Pages/Operation/Tickets/Partials/TicketSummaryPanel';
 import {
     ticketCategoryLabels,
@@ -58,7 +60,6 @@ export function TicketCreateForm({
     });
 
     const { data, setData, processing, errors, clearErrors } = form;
-    const showEssentialCreate = useEssentialCreateMode(null);
 
     useEffect(() => {
         if (!data.partner_id) {
@@ -179,190 +180,26 @@ export function TicketCreateForm({
         <form id={formId} onSubmit={submit}>
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-4">
-                    {showEssentialCreate ? (
-                        <>
-                            <FormSection title="Chamado" icon="headset" dataTourSection="dados" description="Cliente, assunto e descrição para abrir o chamado." collapsible={false}>
-                                <FormGrid>
-                                    {!hideWhenSingleOption(branches, showEssentialCreate) && (
-                                    <FormField label="Filial" htmlFor="branch_id" required span={6} error={errors.branch_id}>
-                                        <EntityRelationField
-                                            relationKey="branch"
-                                            value={data.branch_id ?? ''}
-                                            onChange={(val) => setData('branch_id', val || '')}
-                                            options={branches}
-                                            hasError={Boolean(errors.branch_id)}
-                                        />
-                                    </FormField>
-                                    )}
-                                    <FormField label="Cliente" htmlFor="partner_id" required span={hideWhenSingleOption(branches, showEssentialCreate) ? 12 : 6} error={errors.partner_id}>
-                                        <EntityRelationField
-                                            relationKey="client"
-                                            value={data.partner_id ?? ''}
-                                            onChange={(val) => {
-                                                setData('partner_id', val || '');
-                                                if (val) {
-                                                    clearErrors('partner_id');
-                                                }
-                                            }}
-                                            options={partners}
-                                            hasError={Boolean(errors.partner_id)}
-                                        />
-                                    </FormField>
-                                    <FormField label="Assunto" htmlFor="subject" required span={12} error={errors.subject}>
-                                        <TextInput
-                                            id="subject"
-                                            className="block w-full"
-                                            value={data.subject}
-                                            onChange={(e) => setData('subject', e.target.value)}
-                                        />
-                                    </FormField>
-                                    <FormField label="Descrição" htmlFor="description" span={12} error={errors.description}>
-                                        <textarea
-                                            id="description"
-                                            rows={4}
-                                            className={textareaClasses}
-                                            value={data.description}
-                                            onChange={(e) => setData('description', e.target.value)}
-                                        />
-                                    </FormField>
-                                </FormGrid>
-                            </FormSection>
+                    <FormContextBar
+                        items={[
+                            {
+                                key: 'branch_id',
+                                id: 'branch_id',
+                                label: 'Filial',
+                                icon: 'building',
+                                relationKey: 'branch',
+                                value: data.branch_id ?? '',
+                                options: branches,
+                                onChange: (val) => setData('branch_id', val || ''),
+                                error: errors.branch_id,
+                                hidden: !hasChoice(branches) && !errors.branch_id,
+                            },
+                        ]}
+                    />
 
-                            <FormAdvancedSection description="Filial, locação, equipamento, classificação e anexos.">
-                                <div className="space-y-4">
-                                    <FormGrid>
-                                        {hideWhenSingleOption(branches, showEssentialCreate) && (
-                                        <FormField label="Filial" htmlFor="branch_id" required span={12} error={errors.branch_id}>
-                                            <EntityRelationField
-                                                relationKey="branch"
-                                                value={data.branch_id ?? ''}
-                                                onChange={(val) => setData('branch_id', val || '')}
-                                                options={branches}
-                                                hasError={Boolean(errors.branch_id)}
-                                            />
-                                        </FormField>
-                                        )}
-                                        <FormField label="Contrato / locação ativa" span={6} error={errors.parent_id}>
-                                            <Select
-                                                value={data.parent_id ?? ''}
-                                                onChange={(e) => setData('parent_id', e.target.value)}
-                                                disabled={!data.partner_id || loadingRentals}
-                                            >
-                                                <option value="">
-                                                    {loadingRentals ? 'Carregando…' : 'Nenhum (avulso)'}
-                                                </option>
-                                                {rentals.map((rental) => (
-                                                    <option key={rental.id} value={rental.id}>
-                                                        {rental.label ?? rental.number}
-                                                    </option>
-                                                ))}
-                                            </Select>
-                                        </FormField>
-                                        <FormField label="Equipamento" span={6} error={errors.asset_id || errors.product_id}>
-                                            <Select
-                                                value={equipmentValue}
-                                                onChange={(e) => handleEquipmentChange(e.target.value)}
-                                                disabled={!data.parent_id || loadingEquipment}
-                                            >
-                                                <option value="">
-                                                    {loadingEquipment ? 'Carregando…' : 'Não informado'}
-                                                </option>
-                                                {equipment.map((entry) => {
-                                                    const value = entry.type === 'asset' ? entry.asset_id : entry.product_id;
-                                                    return (
-                                                        <option key={`${entry.type}-${value}`} value={value}>
-                                                            {entry.label}
-                                                        </option>
-                                                    );
-                                                })}
-                                            </Select>
-                                        </FormField>
-                                        <FormField label="Categoria" htmlFor="category" span={4} error={errors.category}>
-                                            <Select value={data.category} onChange={(e) => setData('category', e.target.value)}>
-                                                {Object.entries(ticketCategoryLabels).map(([value, label]) => (
-                                                    <option key={value} value={value}>{label}</option>
-                                                ))}
-                                            </Select>
-                                        </FormField>
-                                        <FormField label="Prioridade" htmlFor="priority" span={4} error={errors.priority}>
-                                            <Select value={data.priority} onChange={(e) => setData('priority', e.target.value)}>
-                                                {Object.entries(ticketPriorityLabels).map(([value, label]) => (
-                                                    <option key={value} value={value}>{label}</option>
-                                                ))}
-                                            </Select>
-                                        </FormField>
-                                        <FormField label="Canal" htmlFor="channel" span={4} error={errors.channel}>
-                                            <Select value={data.channel} onChange={(e) => setData('channel', e.target.value)}>
-                                                {channelOptions.map((option) => (
-                                                    <option key={option.value} value={option.value}>{option.label}</option>
-                                                ))}
-                                            </Select>
-                                        </FormField>
-                                        <FormField label="Responsável" htmlFor="assigned_to" span={6} error={errors.assigned_to}>
-                                            <PersonPicker
-                                                value={data.assigned_to ?? ''}
-                                                onChange={(val) => setData('assigned_to', val || '')}
-                                                options={users}
-                                                allowEmpty
-                                            />
-                                        </FormField>
-                                        <FormField label="Solicitante" span={6} error={errors.requester_name}>
-                                            <TextInput
-                                                className="block w-full"
-                                                value={data.requester_name}
-                                                onChange={(e) => setData('requester_name', e.target.value)}
-                                                placeholder="Nome de quem abriu"
-                                            />
-                                        </FormField>
-                                        <FormField label="E-mail solicitante" span={6} error={errors.requester_email}>
-                                            <TextInput
-                                                type="email"
-                                                className="block w-full"
-                                                value={data.requester_email}
-                                                onChange={(e) => setData('requester_email', e.target.value)}
-                                            />
-                                        </FormField>
-                                    </FormGrid>
-                                    <FileDropzone
-                                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-                                        multiple
-                                        onFiles={(incoming) => setFiles((current) => [...current, ...incoming])}
-                                        hint="Anexe fotos, PDFs ou documentos relacionados ao chamado"
-                                    />
-                                    {files.length > 0 && (
-                                        <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-300">
-                                            {files.map((file, index) => (
-                                                <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2">
-                                                    <span className="truncate">{file.name}</span>
-                                                    <button
-                                                        type="button"
-                                                        className="text-red-600 hover:underline"
-                                                        onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                                                    >
-                                                        Remover
-                                                    </button>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                    {errors.files && <p className="text-sm text-red-600">{errors.files}</p>}
-                                </div>
-                            </FormAdvancedSection>
-                        </>
-                    ) : (
-                        <>
-                    <FormSection title="Identificação" icon="headset" dataTourSection="dados" collapsible={false}>
+                    <FormSection title="Chamado" icon="headset" dataTourSection="dados" description="Quem está pedindo, sobre qual contrato e o que aconteceu." collapsible={false}>
                         <FormGrid>
-                            <FormField label="Filial" htmlFor="branch_id" required span={6} error={errors.branch_id}>
-                                <EntityRelationField
-                                    relationKey="branch"
-                                    value={data.branch_id ?? ''}
-                                    onChange={(val) => setData('branch_id', val || '')}
-                                    options={branches}
-                                    hasError={Boolean(errors.branch_id)}
-                                />
-                            </FormField>
-                            <FormField label="Cliente" htmlFor="partner_id" required span={6} error={errors.partner_id}>
+                            <FormField label="Cliente" htmlFor="partner_id" required span={12} error={errors.partner_id}>
                                 <EntityRelationField
                                     relationKey="client"
                                     value={data.partner_id ?? ''}
@@ -376,41 +213,45 @@ export function TicketCreateForm({
                                     hasError={Boolean(errors.partner_id)}
                                 />
                             </FormField>
-                            <FormField label="Contrato / locação ativa" span={6} error={errors.parent_id}>
-                                <Select
-                                    value={data.parent_id ?? ''}
-                                    onChange={(e) => setData('parent_id', e.target.value)}
-                                    disabled={!data.partner_id || loadingRentals}
-                                >
-                                    <option value="">
-                                        {loadingRentals ? 'Carregando…' : 'Nenhum (avulso)'}
-                                    </option>
-                                    {rentals.map((rental) => (
-                                        <option key={rental.id} value={rental.id}>
-                                            {rental.label ?? rental.number}
-                                        </option>
-                                    ))}
-                                </Select>
-                            </FormField>
-                            <FormField label="Equipamento" span={6} error={errors.asset_id || errors.product_id}>
-                                <Select
-                                    value={equipmentValue}
-                                    onChange={(e) => handleEquipmentChange(e.target.value)}
-                                    disabled={!data.parent_id || loadingEquipment}
-                                >
-                                    <option value="">
-                                        {loadingEquipment ? 'Carregando…' : 'Não informado'}
-                                    </option>
-                                    {equipment.map((entry) => {
-                                        const value = entry.type === 'asset' ? entry.asset_id : entry.product_id;
-                                        return (
-                                            <option key={`${entry.type}-${value}`} value={value}>
-                                                {entry.label}
+                            {data.partner_id && (
+                                <>
+                                    <FormField label="Contrato / locação ativa" span={6} error={errors.parent_id}>
+                                        <Select
+                                            value={data.parent_id ?? ''}
+                                            onChange={(e) => setData('parent_id', e.target.value)}
+                                            disabled={!data.partner_id || loadingRentals}
+                                        >
+                                            <option value="">
+                                                {loadingRentals ? 'Carregando…' : 'Nenhum (avulso)'}
                                             </option>
-                                        );
-                                    })}
-                                </Select>
-                            </FormField>
+                                            {rentals.map((rental) => (
+                                                <option key={rental.id} value={rental.id}>
+                                                    {rental.label ?? rental.number}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    </FormField>
+                                    <FormField label="Equipamento" span={6} error={errors.asset_id || errors.product_id}>
+                                        <Select
+                                            value={equipmentValue}
+                                            onChange={(e) => handleEquipmentChange(e.target.value)}
+                                            disabled={!data.parent_id || loadingEquipment}
+                                        >
+                                            <option value="">
+                                                {loadingEquipment ? 'Carregando…' : 'Não informado'}
+                                            </option>
+                                            {equipment.map((entry) => {
+                                                const value = entry.type === 'asset' ? entry.asset_id : entry.product_id;
+                                                return (
+                                                    <option key={`${entry.type}-${value}`} value={value}>
+                                                        {entry.label}
+                                                    </option>
+                                                );
+                                            })}
+                                        </Select>
+                                    </FormField>
+                                </>
+                            )}
                             <FormField label="Assunto" htmlFor="subject" required span={12} error={errors.subject}>
                                 <TextInput
                                     id="subject"
@@ -431,7 +272,19 @@ export function TicketCreateForm({
                         </FormGrid>
                     </FormSection>
 
-                    <FormSection title="Classificação" icon="tags" collapsible={false}>
+                    <FormDetailSection
+                        title="Classificação e responsável"
+                        icon="tags"
+                        persistKey="ticket:classification"
+                        errors={errors}
+                        fields={['category', 'priority', 'channel', 'assigned_to']}
+                        summary={[
+                            ticketCategoryLabels[data.category],
+                            ticketPriorityLabels[data.priority] ? { label: 'Prioridade', value: ticketPriorityLabels[data.priority] } : null,
+                            channelOptions.find((option) => option.value === data.channel)?.label,
+                            { label: 'Responsável', value: optionLabel(users, data.assigned_to) },
+                        ]}
+                    >
                         <FormGrid>
                             <FormField label="Categoria" htmlFor="category" span={4} error={errors.category}>
                                 <Select value={data.category} onChange={(e) => setData('category', e.target.value)}>
@@ -462,6 +315,19 @@ export function TicketCreateForm({
                                     allowEmpty
                                 />
                             </FormField>
+                        </FormGrid>
+                    </FormDetailSection>
+
+                    <FormDetailSection
+                        title="Solicitante"
+                        icon="user"
+                        persistKey="ticket:requester"
+                        errors={errors}
+                        fields={['requester_name', 'requester_email']}
+                        summary={[data.requester_name, data.requester_email]}
+                        emptySummary="O próprio cliente"
+                    >
+                        <FormGrid>
                             <FormField label="Solicitante" span={6} error={errors.requester_name}>
                                 <TextInput
                                     className="block w-full"
@@ -479,35 +345,43 @@ export function TicketCreateForm({
                                 />
                             </FormField>
                         </FormGrid>
-                    </FormSection>
+                    </FormDetailSection>
 
-                    <FormSection title="Anexos da abertura" icon="paperclip" collapsible={false}>
-                        <FileDropzone
-                            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-                            multiple
-                            onFiles={(incoming) => setFiles((current) => [...current, ...incoming])}
-                            hint="Anexe fotos, PDFs ou documentos relacionados ao chamado"
-                        />
-                        {files.length > 0 && (
-                            <ul className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
-                                {files.map((file, index) => (
-                                    <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2">
-                                        <span className="truncate">{file.name}</span>
-                                        <button
-                                            type="button"
-                                            className="text-red-600 hover:underline"
-                                            onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                                        >
-                                            Remover
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                        {errors.files && <p className="mt-2 text-sm text-red-600">{errors.files}</p>}
-                    </FormSection>
-                        </>
-                    )}
+                    <FormDetailSection
+                        title="Anexos"
+                        icon="paperclip"
+                        persistKey="ticket:files"
+                        errors={errors}
+                        fields={['files']}
+                        summary={files.length > 0 ? `${files.length} ${files.length === 1 ? 'arquivo' : 'arquivos'}` : []}
+                        emptySummary="Fotos, PDFs ou documentos"
+                    >
+                        <div className="space-y-3">
+                            <FileDropzone
+                                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+                                multiple
+                                onFiles={(incoming) => setFiles((current) => [...current, ...incoming])}
+                                hint="Anexe fotos, PDFs ou documentos relacionados ao chamado"
+                            />
+                            {files.length > 0 && (
+                                <ul className="space-y-1 text-sm text-gray-600 dark:text-gray-300">
+                                    {files.map((file, index) => (
+                                        <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2">
+                                            <span className="truncate">{file.name}</span>
+                                            <button
+                                                type="button"
+                                                className="text-red-600 hover:underline"
+                                                onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                                            >
+                                                Remover
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {errors.files && <p className="text-sm text-red-600">{errors.files}</p>}
+                        </div>
+                    </FormDetailSection>
                 </div>
 
                 <aside className="lg:sticky lg:top-4 lg:self-start">

@@ -6,6 +6,8 @@ use App\Ai\Runtime\LimitsAgentSteps;
 use App\Ai\Support\AiAssistantContext;
 use App\Ai\Support\CommercialDocumentScreens;
 use App\Ai\Support\CommercialDocumentToolRegistry;
+use App\Ai\Support\HasScreenActionTools;
+use App\Ai\Support\HasSharedAssistantTools;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\HasTools;
@@ -15,10 +17,13 @@ use Laravel\Ai\Promptable;
 use Stringable;
 
 /**
- * Copiloto das telas de documentos (comerciais, compras, chamados e logística) — análise e consulta.
+ * Copiloto das telas de documentos (comerciais, compras, chamados e logística): consulta, análise e as ações
+ * da própria tela (criar, alterar, mudar situação, faturar, converter, cancelar), sempre com confirmação.
  */
 class CommercialDocumentCopilotAgent implements Agent, Conversational, HasTools
 {
+    use HasScreenActionTools;
+    use HasSharedAssistantTools;
     use LimitsAgentSteps;
     use Promptable;
 
@@ -58,10 +63,12 @@ Como operar:
 1. Antes de interpretar campos, consulte GetCommercialDocumentSchemaTool (colunas e comentários vivos do banco).
 2. Contagens, totais e listas → QueryCommercialDocumentsTool. Detalhe de um documento → GetCommercialDocumentTool.
 3. Histórico do mesmo cliente → ListCustomerCommercialDocumentsTool.
-4. Nesta tela você analisa e explica; você NÃO cria, altera, aprova ou cancela documentos. Quando o usuário pedir uma alteração,
-   explique o passo a passo na tela (ex.: abrir o documento e usar a ação correspondente).
+4. Pedido para fazer algo (criar, alterar, mudar situação, faturar, converter, cancelar...) → execute pelas ações da tela abaixo;
+   não mande o usuário fazer na mão o que você pode fazer com confirmação.
 5. Nunca invente números: use apenas o que as tools retornarem. Se faltar dado, diga.
 6. Situação: mostre sempre status_label (nome cadastrado em Status), nunca a chave técnica (draft, active...).
+{$this->screenActionInstructions($this->context)}
+{$this->sharedConductInstructions()}
 PROMPT;
     }
 
@@ -78,6 +85,9 @@ PROMPT;
      */
     public function tools(): iterable
     {
-        return app(CommercialDocumentToolRegistry::class)->instances($this->context);
+        return [
+            ...app(CommercialDocumentToolRegistry::class)->instances($this->context),
+            ...$this->screenActionTools($this->context),
+        ];
     }
 }

@@ -35,10 +35,18 @@ test('CreateStatusDefinitionTool persiste situação', function () {
     $tool = new CreateStatusDefinitionTool;
     $payload = json_decode((string) $tool->handle(new Request([
         'entity_type' => EntityType::Partner->value,
+        'base_status' => 'active',
         'key' => $key,
         'label' => 'Situação Teste IA',
     ])), true);
 
     expect($payload['success'] ?? false)->toBeTrue()
-        ->and(StatusDefinition::query()->where('key', $key)->exists())->toBeTrue();
+        ->and(StatusDefinition::query()->where('key', $key)->value('base_status'))->toBe('active');
+
+    $withoutBase = json_decode((string) $tool->handle(new Request([
+        'entity_type' => EntityType::Partner->value,
+        'label' => 'Sem base',
+    ])), true);
+
+    expect($withoutBase['error'] ?? null)->toBe('Validação falhou.');
 });

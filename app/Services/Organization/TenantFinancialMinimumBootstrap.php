@@ -2,6 +2,7 @@
 
 namespace App\Services\Organization;
 
+use App\Enums\PaymentMethodType;
 use App\Models\ChartOfAccount;
 use App\Models\CostCenter;
 use App\Models\FinancialAccount;
@@ -38,7 +39,7 @@ class TenantFinancialMinimumBootstrap
 
         PaymentMethod::query()->firstOrCreate(
             ['name' => 'Boleto'],
-            ['type' => 'boleto', 'active' => true],
+            ['type' => PaymentMethodType::BankSlip->value, 'active' => true],
         );
 
         PaymentMethod::query()->firstOrCreate(

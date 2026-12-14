@@ -11,6 +11,7 @@ export const cockpitTabs = [
     { id: 'compras', label: 'Compras', icon: 'bag-shopping' },
     { id: 'fiscal', label: 'Fiscal', icon: 'file-invoice' },
     { id: 'atendimentos', label: 'Atendimentos', icon: 'headset' },
+    { id: 'ia', label: 'Uso de IA', icon: 'wand-magic-sparkles' },
 ];
 
 export function findCockpitTab(tabId) {

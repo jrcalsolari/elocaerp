@@ -46,15 +46,20 @@ function formatBrazilianPreviewScalar(label, value) {
     const normalizedLabel = String(label ?? '').toLowerCase();
     const digitCount = digitsOnly(text).length;
 
-    if (normalizedLabel.includes('cpf') || normalizedLabel.includes('cnpj') || normalizedLabel.includes('documento')) {
+    // Só formata o que de fato é um número de CPF/CNPJ, telefone ou CEP: "Documento: LOC-4" é outro documento.
+    if (!/^[\d\s().\/+-]+$/.test(text)) {
+        return null;
+    }
+
+    if ((normalizedLabel.includes('cpf') || normalizedLabel.includes('cnpj') || normalizedLabel.includes('documento')) && [11, 14].includes(digitCount)) {
         return formatDocument(text, digitCount > 11 ? 'pj' : 'pf');
     }
 
-    if (normalizedLabel.includes('telefone') || normalizedLabel.includes('whatsapp')) {
+    if ((normalizedLabel.includes('telefone') || normalizedLabel.includes('whatsapp')) && digitCount >= 10 && digitCount <= 13) {
         return formatPhone(text);
     }
 
-    if (normalizedLabel.includes('cep')) {
+    if (normalizedLabel.includes('cep') && digitCount === 8) {
         return formatCep(text);
     }
 

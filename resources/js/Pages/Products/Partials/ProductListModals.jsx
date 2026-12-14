@@ -2,11 +2,11 @@ import FormModalLayout from '@/Layouts/FormModalLayout';
 import ModalLoadingState from '@/Components/ModalLoadingState';
 import { ProductCreateForm } from '@/Pages/Products/Partials/ProductCreateForm';
 import { ProductEditForm } from '@/Pages/Products/Partials/ProductEditForm';
-import { modalRecordReady } from '@/hooks/useWorkspaceModal';
+import { modalRecordReady, useStickyModalProps } from '@/hooks/useWorkspaceModal';
 
 export default function ProductListModals({
     modal,
-    modalProps,
+    modalProps: incomingModalProps,
     onClose,
     onSuccess,
     relationKey = null,
@@ -32,6 +32,9 @@ export default function ProductListModals({
     assetRelatedTabs = [],
     assetInitialTab = null,
 }) {
+    // QA2-X-003: 422 no salvar não deixa o overlay preso em "Carregando dados...".
+    const modalProps = useStickyModalProps(modal, incomingModalProps, 'product');
+
     if (!modal?.type) {
         return null;
     }

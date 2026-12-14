@@ -3,6 +3,8 @@
 namespace App\Services\PrintLayouts;
 
 use App\Ai\Agents\PrintLayoutCopilotAgent;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Enums\PrintDocumentType;
 use App\Events\Realtime\AiMessageSent;
 use App\Models\AiConversation;
@@ -386,11 +388,14 @@ class PrintLayoutStudioChatService
             $validationErrors,
         );
 
-        $response = $agent->prompt(
-            $message,
-            provider: config('ai_assistant.provider', 'openai'),
-            model: config('ai_assistant.model'),
-            timeout: config('ai_assistant.timeout', 120),
+        $response = AiUsageContext::scope(
+            ['source' => AiUsageSource::PrintLayout, 'screen_key' => 'print-layouts.studio'],
+            fn () => $agent->prompt(
+                $message,
+                provider: config('ai_assistant.provider', 'openai'),
+                model: config('ai_assistant.model'),
+                timeout: config('ai_assistant.timeout', 120),
+            ),
         );
 
         $structured = $response instanceof StructuredAgentResponse

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\UpdatePdvSettingsRequest;
+use App\Models\Branch;
 use App\Models\ChartOfAccount;
 use App\Models\CostCenter;
 use App\Models\Partner;
@@ -25,6 +26,16 @@ class PdvSettingsController extends Controller
             'costCenters' => CostCenter::query()->where('active', true)->orderBy('name')->get(['id', 'code', 'name']),
             'salesChannels' => SalesChannel::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
             'scales' => PdvScale::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
+            'nfceBranches' => Branch::query()
+                ->where('active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'nfce_emission_enabled'])
+                ->map(fn (Branch $branch) => [
+                    'id' => $branch->id,
+                    'name' => $branch->name,
+                    'nfce_emission_enabled' => (bool) $branch->nfce_emission_enabled,
+                ])
+                ->all(),
         ]);
     }
 

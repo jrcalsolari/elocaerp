@@ -11,6 +11,7 @@ use App\Http\Requests\BulkDestroyRequest;
 use App\Http\Requests\Operation\StoreInspectionRequest;
 use App\Http\Requests\Operation\UpdateInspectionRequest;
 use App\Models\Asset;
+use App\Models\CommercialDocument;
 use App\Models\Inspection;
 use App\Models\ReturnEntry;
 use App\Services\Operation\InspectionService;
@@ -83,10 +84,10 @@ class InspectionController extends Controller
                 $request,
                 Inspection::class,
                 fn () => ['record' => null, ...$formLookups],
-                fn (Inspection $inspection) => [
+                fn (Inspection $inspection) => array_merge($formLookups, [
                     'record' => $this->loadInspection($inspection),
-                    ...$formLookups,
-                ],
+                    'returns' => $this->returnsIncluding($formLookups['returns'], $inspection->predecessor_id),
+                ]),
             ),
         ]);
     }
@@ -147,14 +148,60 @@ class InspectionController extends Controller
     protected function formLookups(): array
     {
         return array_merge([
-            'returns' => ReturnEntry::query()->latest()->limit(50)->get(['id', 'status', 'occurred_at']),
+            // QA2-COM-029: opção legível ("LOC-12 · 13/12/2026"), não "Retorno #uuid".
+            'returns' => $this->returnOptions(ReturnEntry::query()->latest()->limit(50)->get()),
             'assets' => Asset::query()->with('product:id,name')->orderBy('asset_tag')->get(['id', 'asset_tag', 'serial_number', 'product_id']),
         ], $this->formRequiredFieldProps(EntityType::Inspection, FormRequiredScope::Inspection));
     }
 
     protected function loadInspection(Inspection $inspection): Inspection
     {
-        return $inspection->load($this->inspectionRelations());
+        // QA2-COM-029: o form lê `return_id` (accessor de `predecessor_id`), que precisa ir no JSON do registro.
+        return $inspection->load($this->inspectionRelations())->append('return_id');
+    }
+
+    /**
+     * O retorno vinculado aparece no seletor mesmo fora dos 50 mais recentes.
+     *
+     * @param  list<array<string, mixed>>  $options
+     * @return list<array<string, mixed>>
+     */
+    protected function returnsIncluding(array $options, ?string $returnId): array
+    {
+        if (! filled($returnId) || collect($options)->contains('id', $returnId)) {
+            return $options;
+        }
+
+        $entry = ReturnEntry::query()->find($returnId);
+
+        return $entry === null ? $options : array_merge($this->returnOptions([$entry]), $options);
+    }
+
+    /**
+     * @param  iterable<int, ReturnEntry>  $returns
+     * @return list<array{id: string, label: string, status: mixed, occurred_at: mixed}>
+     */
+    protected function returnOptions(iterable $returns): array
+    {
+        $returns = collect($returns);
+        $origins = CommercialDocument::query()
+            ->whereIn('id', $returns->pluck('origin_document_id')->filter()->unique()->values())
+            ->pluck('number', 'id');
+
+        return $returns->map(function (ReturnEntry $entry) use ($origins) {
+            $date = $entry->occurred_at ?? $entry->created_at;
+            $label = collect([
+                $origins[$entry->origin_document_id] ?? $entry->number ?? 'Retorno',
+                $date?->format('d/m/Y'),
+            ])->filter()->implode(' · ');
+
+            return [
+                'id' => (string) $entry->id,
+                'label' => $label,
+                'status' => $entry->status,
+                'occurred_at' => $entry->occurred_at,
+            ];
+        })->values()->all();
     }
 
     /**

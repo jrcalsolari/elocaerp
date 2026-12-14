@@ -40,7 +40,7 @@ import {
     startOfCalendarDay,
 } from '@/utils/datetime';
 import { financialTitleDescriptor } from '@/utils/financialTitleDisplay';
-import { FINANCIAL_TITLE_ORIGIN_HINT, canReverseSettlement, isManualFinancialTitle } from '@/utils/financialTitleOrigin';
+import { FINANCIAL_TITLE_SETTLEMENT_ORIGIN_HINT, isManualFinancialTitle } from '@/utils/financialTitleOrigin';
 import { relation } from '@/utils/model';
 import { formatMoney } from '@/utils/money';
 import {
@@ -174,7 +174,8 @@ export default function FinancialTitleShowPanel({
     const due = dueCopy(status, title?.due_date);
     const isReceivable = title?.type === 'receivable';
     const isManual = isManualFinancialTitle(title);
-    const canReverse = can('financial.settlements.delete') && canReverseSettlement(title);
+    // QA2-FIN-006 (RN-FIN-03/04): o painel pede o motivo, então a baixa de título de documento também pode ser estornada.
+    const canReverse = can('financial.settlements.delete');
 
     const commercialDocument = relation(title, 'commercialDocument');
     const billingCycle = relation(title, 'billingCycle');
@@ -310,6 +311,7 @@ export default function FinancialTitleShowPanel({
                 setReverseError('');
                 reloadShow();
             },
+            onError: (errors) => setReverseError(errors.reason ?? errors.reverse ?? 'Não foi possível estornar a baixa.'),
         });
     };
 
@@ -598,7 +600,7 @@ export default function FinancialTitleShowPanel({
                                     })
                                 )}
                                 {!isManual && settlements.length > 0 && (
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">{FINANCIAL_TITLE_ORIGIN_HINT}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">{FINANCIAL_TITLE_SETTLEMENT_ORIGIN_HINT}</p>
                                 )}
                             </div>
                         )}

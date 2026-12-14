@@ -85,7 +85,7 @@ test('produto híbrido expõe pools separados de venda e locação', function ()
     });
 });
 
-test('venda quantitativa grava movimentação no pool sale sem reduzir frota', function () {
+test('venda do saldo de venda reserva no rascunho sem movimentar estoque nem a frota', function () {
     ['product' => $product, 'warehouse' => $warehouse, 'assets' => $assets] = hybridProductFixture();
     $partner = withTenant(fn () => Partner::query()->where('is_client', true)->first());
 
@@ -109,37 +109,39 @@ test('venda quantitativa grava movimentação no pool sale sem reduzir frota', f
         $balance = StockBalance::query()
             ->where('product_id', $product->id)
             ->where('warehouse_id', $warehouse->id)
-            ->value('quantity');
+            ->first();
 
-        expect((float) $balance)->toBe(8.0)
+        expect((float) $balance->quantity)->toBe(10.0)
+            ->and((float) $balance->reserved_quantity)->toBe(2.0)
             ->and(Asset::query()->whereIn('id', $assets->pluck('id'))->where('status', AssetStatus::Available->value)->count())->toBe(5)
-            ->and(StockMovement::query()->where('product_id', $product->id)->where('track', StockMovementTrack::Sale->value)->count())->toBe(1);
+            ->and(StockMovement::query()->where('product_id', $product->id)->where('track', StockMovementTrack::Sale->value)->exists())->toBeFalse();
     });
 });
 
-test('venda serializada sem saldo suficiente ainda bloqueia na criação', function () {
+test('venda serializada além do saldo reserva o disponível e registra a falta sem baixar estoque', function () {
     ['product' => $product, 'warehouse' => $warehouse] = hybridProductFixture();
     $partner = withTenant(fn () => Partner::query()->where('is_client', true)->first());
 
     actingAsTenantUser();
 
-    $this->from(route('operation.sales.index'))
-        ->post(route('operation.sales.store'), [
-            'warehouse_id' => $warehouse->id,
-            'branch_id' => $warehouse->branch_id,
-            'partner_id' => $partner->id,
-            'items' => [[
-                'product_id' => $product->id,
-                'quantity' => 11,
-                'unit_price' => 100,
-            ]],
-        ])
-        ->assertRedirect(route('operation.sales.index'))
-        ->assertSessionHas('error', 'Saldo insuficiente para venda.')
-        ->assertSessionHasErrors(['items' => 'Saldo insuficiente para venda.']);
+    $this->post(route('operation.sales.store'), [
+        'warehouse_id' => $warehouse->id,
+        'branch_id' => $warehouse->branch_id,
+        'partner_id' => $partner->id,
+        'items' => [[
+            'product_id' => $product->id,
+            'quantity' => 11,
+            'unit_price' => 100,
+        ]],
+    ])->assertSessionHasNoErrors();
 
-    withTenant(function () use ($product) {
-        expect(CommercialDocument::query()->whereHas('items', fn ($query) => $query->where('product_id', $product->id))->exists())->toBeFalse();
+    withTenant(function () use ($product, $warehouse) {
+        $item = CommercialDocument::query()->whereHas('items', fn ($query) => $query->where('product_id', $product->id))->firstOrFail()->items()->firstOrFail();
+        $balance = StockBalance::query()->where('product_id', $product->id)->where('warehouse_id', $warehouse->id)->firstOrFail();
+
+        expect((float) $item->reserved_quantity)->toBe(10.0)
+            ->and((float) $item->shortage_quantity)->toBe(1.0)
+            ->and((float) $balance->quantity)->toBe(10.0);
     });
 });
 
@@ -162,6 +164,15 @@ test('venda de bem da frota exige status available e grava exit rental', functio
             'total' => 5000,
         ]],
     ])->assertRedirect();
+
+    // QA2-COM-044 (RN-PRD-07): no rascunho o bem só é validado; vira vendido na aprovação.
+    $sale = withTenant(function () use ($asset) {
+        expect($asset->fresh()->status)->toBe(AssetStatus::Available->value);
+
+        return CommercialDocument::query()->where('type', 'sale')->latest()->firstOrFail();
+    });
+
+    $this->post(route('operation.sales.transition', $sale), ['status' => 'approved'])->assertSessionHasNoErrors();
 
     withTenant(function () use ($asset) {
         $asset->refresh();

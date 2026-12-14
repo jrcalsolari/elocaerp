@@ -425,9 +425,8 @@ test('cadastro de caixa PDV persiste filial e conta financeira em UUID', functio
 test('pdv não confirma a venda quando a NFC-e é rejeitada', function () {
     actingAsTenantUser();
 
-    app(TenantSettingService::class)->set(PdvSettingService::EMIT_NFCE_MODE, '1');
-
     $register = pdvTestRegister();
+    $register->branch->update(['nfce_emission_enabled' => true]);
     $product = pdvTestProduct();
     pdvTestPaymentMethod(pdvTestCashAccount());
 
@@ -491,9 +490,8 @@ test('pdv não confirma a venda quando a NFC-e é rejeitada', function () {
 test('pdv confirma a venda só depois que a NFC-e autoriza', function () {
     actingAsTenantUser();
 
-    app(TenantSettingService::class)->set(PdvSettingService::EMIT_NFCE_MODE, '1');
-
     $register = pdvTestRegister();
+    $register->branch->update(['nfce_emission_enabled' => true]);
     $product = pdvTestProduct();
     pdvTestPaymentMethod(pdvTestCashAccount());
 

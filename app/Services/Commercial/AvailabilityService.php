@@ -8,8 +8,18 @@ class AvailabilityService
 {
     public function __construct(private readonly AvailabilityInventory $inventory) {}
 
-    public function check(string $productId, string $startDate, string $endDate, ?string $warehouseId = null): array
-    {
+    /**
+     * @param  string|null  $exceptDocumentId  ignora os compromissos deste documento (edição da própria locação)
+     * @param  int  $maxDays  dias consultados a partir do início (a tela limita a 31; a validação da locação cobre o período inteiro)
+     */
+    public function check(
+        string $productId,
+        string $startDate,
+        string $endDate,
+        ?string $warehouseId = null,
+        ?string $exceptDocumentId = null,
+        int $maxDays = AvailabilityInventory::MAX_RANGE_DAYS,
+    ): array {
         $product = Product::query()->find($productId);
 
         if (! $product) {
@@ -23,12 +33,13 @@ class AvailabilityService
                 'committed' => 0,
                 'available_qty' => null,
                 'tracks_stock' => false,
+                'awaiting_inspection' => 0,
             ];
         }
 
-        $dates = $this->inventory->dateRange($startDate, $endDate);
+        $dates = $this->inventory->dateRange($startDate, $endDate, $maxDays);
         $snapshot = $this->inventory->stockSnapshot($product, $warehouseId);
-        $commitments = $this->inventory->commitmentsForProducts([$product->id], $dates[0], $dates[array_key_last($dates)]);
+        $commitments = $this->inventory->commitmentsForProducts([$product->id], $dates[0], $dates[array_key_last($dates)], $warehouseId, $exceptDocumentId);
 
         $hasConfirmed = false;
         $hasProjected = false;
@@ -58,11 +69,11 @@ class AvailabilityService
             }
 
             if ($snapshot['tracks_stock']) {
-                $minAvailable = $minAvailable === null
-                    ? (float) $cell['available']
-                    : min($minAvailable, (float) $cell['available']);
+                // Reservar exige o pior caso: confirmado + projetado + em risco.
+                $worst = (float) $cell['available_worst'];
+                $minAvailable = $minAvailable === null ? $worst : min($minAvailable, $worst);
 
-                if ((float) $cell['available'] <= 0) {
+                if ($worst <= 0) {
                     $conflictDays++;
                 }
             } elseif ($occupied > 0) {
@@ -84,6 +95,8 @@ class AvailabilityService
             'committed' => $this->inventory->qty($maxOccupied),
             'available_qty' => $snapshot['tracks_stock'] ? $this->inventory->qty((float) ($minAvailable ?? 0)) : null,
             'tracks_stock' => $snapshot['tracks_stock'],
+            // RN-DSP-08 (QA2-COM-024): devolvido com vistoria aberta — fora do estoque até a liberação.
+            'awaiting_inspection' => $this->inventory->qty((float) ($snapshot['awaiting_inspection'] ?? 0)),
         ];
     }
 }

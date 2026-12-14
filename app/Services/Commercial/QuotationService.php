@@ -5,10 +5,13 @@ namespace App\Services\Commercial;
 use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
 use App\Enums\CommercialItemIntent;
+use App\Enums\PriceTablePurpose;
 use App\Models\CommercialDocument;
 use App\Models\Product;
+use App\Models\Warehouse;
 use App\Services\Organization\DocumentSequenceService;
 use App\Support\Commercial\QuotationItemClassifier;
+use App\Support\Partner\InactivePartnerGuard;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -24,12 +27,22 @@ class QuotationService
     public function create(array $data): CommercialDocument
     {
         return DB::transaction(function () use ($data) {
+            if (isset($data['items']) && is_array($data['items'])) {
+                $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Sale, $data['price_table_id'] ?? null, null, null, $data['issue_date'] ?? null);
+            }
+
             $items = $data['items'] ?? [];
             $partnerId = $data['partner_id'] ?? null;
             $salespersonId = $data['salesperson_id'] ?? null;
             $branchId = $data['branch_id'] ?? null;
+            // RN-PAR-05 (QA2-COM-031): parceiro inativo não recebe orçamento novo (tela, API, copiloto, duplicar).
+            InactivePartnerGuard::assertActive($partnerId);
             $metadata = $this->extractMetadata($data);
             $documentData = $this->documentAttributes($data);
+
+            if (! filled($documentData['warehouse_id'] ?? null) && filled($branchId)) {
+                $documentData['warehouse_id'] = Warehouse::defaultIdForBranch((string) $branchId);
+            }
 
             $subtotal = $this->calculateSubtotal($items);
             $discount = (float) ($documentData['discount'] ?? 0);
@@ -42,7 +55,7 @@ class QuotationService
                 'subtotal' => $subtotal,
                 'discount' => $discount,
                 'freight_amount' => $freight,
-                'total' => $subtotal - $discount + $freight,
+                'total' => max(0, round($subtotal - $discount + $freight, 2)),
                 'issue_date' => $documentData['issue_date'] ?? now()->toDateString(),
                 'metadata' => $metadata !== [] ? $metadata : null,
             ]));
@@ -72,7 +85,15 @@ class QuotationService
         }
 
         return DB::transaction(function () use ($doc, $data) {
+            if (isset($data['items']) && is_array($data['items'])) {
+                $data['items'] = app(PricingService::class)->fillMissingUnitPrices($data['items'], PriceTablePurpose::Sale, $data['price_table_id'] ?? null, null, null, $data['issue_date'] ?? null);
+            }
+
             $items = $data['items'] ?? [];
+            InactivePartnerGuard::assertActiveOnChange(
+                $data['partner_id'] ?? null,
+                $doc->parties()->whereIn('role', ['customer', 'client'])->value('partner_id'),
+            );
             $metadata = $this->extractMetadata($data);
             $documentData = $this->documentAttributes($data);
 
@@ -84,7 +105,7 @@ class QuotationService
                 'subtotal' => $subtotal,
                 'discount' => $discount,
                 'freight_amount' => $freight,
-                'total' => $subtotal - $discount + $freight,
+                'total' => max(0, round($subtotal - $discount + $freight, 2)),
                 'metadata' => $metadata !== [] ? $metadata : null,
             ]));
 

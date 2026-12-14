@@ -16,7 +16,8 @@ import FormRepeatableCard from '@/Components/Form/FormRepeatableCard';
 import ToggleGroup, { ToggleOption } from '@/Components/Form/ToggleGroup';
 import ToggleSwitch from '@/Components/Form/ToggleSwitch';
 import FormSection from '@/Components/FormSection';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
+import { optionLabel } from '@/utils/formSummary';
 import SecondaryButton from '@/Components/SecondaryButton';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -48,7 +49,6 @@ import { firstErrorTab, formatCep, getFieldError, hasHighlightableFormErrors, is
 import { isRequired } from '@/utils/formRequired';
 import { mergePartnerFormDefaults, reapplyPartnerDefaultsOnTypeChange } from '@/utils/mergePartnerFormDefaults';
 import { reloadListData } from '@/hooks/useWorkspaceModal';
-import { useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
 import { useEffect, useId, useMemo, useState } from 'react';
 
 const emptyContact = () => ({
@@ -105,50 +105,6 @@ const setExclusivePrimary = (items, index, extraUpdates = () => ({})) => (items 
     ...extraUpdates(item, i === index),
     is_primary: i === index,
 }));
-
-/** Empacota campos em linhas de 12 cols, expandindo até `max` para preencher a linha. */
-function packFormFieldSpans(fields, columns = 12) {
-    const spans = {};
-    let row = [];
-    let used = 0;
-
-    const flush = () => {
-        if (row.length === 0) {
-            return;
-        }
-
-        const preferSum = row.reduce((sum, field) => sum + field.prefer, 0);
-        let remaining = columns - preferSum;
-
-        row.forEach((field) => {
-            spans[field.key] = field.prefer;
-        });
-
-        for (let index = row.length - 1; index >= 0 && remaining > 0; index -= 1) {
-            const field = row[index];
-            const room = Math.max(0, (field.max ?? columns) - spans[field.key]);
-            const add = Math.min(room, remaining);
-            spans[field.key] += add;
-            remaining -= add;
-        }
-
-        row = [];
-        used = 0;
-    };
-
-    fields.forEach((field) => {
-        if (row.length > 0 && used + field.prefer > columns) {
-            flush();
-        }
-
-        row.push(field);
-        used += field.prefer;
-    });
-
-    flush();
-
-    return spans;
-}
 
 const allTabs = [
     { id: 'dados', label: 'Dados gerais', icon: 'id-card' },
@@ -535,57 +491,6 @@ export default function PartnerForm({
     const showAdvancedOrigin = show('partner_origin_id');
     const showAdvancedClassification = show('partner_classification_id');
     const showAdvancedWebsite = show('website');
-    const advancedSpans = useMemo(() => {
-        const fields = [];
-
-        if (showAdvancedType) {
-            fields.push({ key: 'type', prefer: 2, max: 3 });
-        }
-        if (showAdvancedStatus) {
-            fields.push({ key: 'status', prefer: 2, max: 3 });
-        }
-        if (showAdvancedRg) {
-            fields.push({ key: 'rg', prefer: 2, max: 3 });
-        }
-        if (showAdvancedBirthDate) {
-            fields.push({ key: 'birth_date', prefer: 2, max: 3 });
-        }
-        if (showAdvancedIe) {
-            fields.push({ key: 'ie', prefer: 2, max: 3 });
-        }
-        if (showAdvancedIm) {
-            fields.push({ key: 'im', prefer: 2, max: 3 });
-        }
-        if (showAdvancedIcms) {
-            fields.push({ key: 'icms', prefer: 3, max: 4 });
-        }
-        if (showTradeName) {
-            fields.push({ key: 'trade', prefer: 3, max: 5 });
-        }
-        if (showAdvancedOrigin) {
-            fields.push({ key: 'origin', prefer: 3, max: 6 });
-        }
-        if (showAdvancedClassification) {
-            fields.push({ key: 'classification', prefer: 3, max: 6 });
-        }
-        if (showAdvancedWebsite) {
-            fields.push({ key: 'website', prefer: 3, max: 6 });
-        }
-
-        return packFormFieldSpans(fields);
-    }, [
-        showAdvancedType,
-        showAdvancedStatus,
-        showAdvancedRg,
-        showAdvancedBirthDate,
-        showAdvancedIe,
-        showAdvancedIm,
-        showAdvancedIcms,
-        showTradeName,
-        showAdvancedOrigin,
-        showAdvancedClassification,
-        showAdvancedWebsite,
-    ]);
     const primaryNameError = getFieldError(errors, 'legal_name') || getFieldError(errors, 'name');
     const highlightableErrorRoots = useMemo(
         () => partnerHighlightableErrorRoots(fieldSchema, show),
@@ -595,7 +500,6 @@ export default function PartnerForm({
     const contactsAddDisabled = !canAddSecondary(data.contacts, isFilledContact);
     const addressesAddDisabled = !canAddSecondary(data.addresses, isFilledAddress);
     const bankAccountsAddDisabled = !canAddSecondary(data.bank_accounts, isFilledBankAccount);
-    const showEssentialCreate = useEssentialCreateMode(partnerId);
     const essentialTypeOnRow = show('type') && !typeLocked;
     const essentialDocumentOnRow = (show('document') && !isForeign) || (show('foreign_document') && isForeign);
     const essentialTypeSpan = 2;
@@ -686,12 +590,12 @@ export default function PartnerForm({
                                     </FormField>
                                 )}
                                 {show('phone') && (
-                                    <FormField label="Telefone" htmlFor="phone" required={req('phone')} span={showEssentialCreate ? 4 : 2} error={getFieldError(errors, 'phone')}>
+                                    <FormField label="Telefone" htmlFor="phone" required={req('phone')} span={3} error={getFieldError(errors, 'phone')}>
                                         <MaskedInput id="phone" mask={MASKS.phone} className="block w-full" value={data.phone} onChange={(e) => setData('phone', e.target.value)} hasError={Boolean(getFieldError(errors, 'phone'))} />
                                     </FormField>
                                 )}
-                                {!showEssentialCreate && show('whatsapp') && (
-                                    <FormField label="WhatsApp" htmlFor="whatsapp" span={2} error={getFieldError(errors, 'whatsapp')}>
+                                {show('whatsapp') && (
+                                    <FormField label="WhatsApp" htmlFor="whatsapp" span={3} error={getFieldError(errors, 'whatsapp')}>
                                         <WhatsAppInput
                                             id="whatsapp"
                                             phone={data.whatsapp}
@@ -700,11 +604,6 @@ export default function PartnerForm({
                                             onCountryChange={(value) => setData('whatsapp_country_code', value)}
                                             hasError={Boolean(getFieldError(errors, 'whatsapp'))}
                                         />
-                                    </FormField>
-                                )}
-                                {!showEssentialCreate && show('phone_2') && (
-                                    <FormField label="Telefone 2" htmlFor="phone_2" span={2} error={getFieldError(errors, 'phone_2')}>
-                                        <MaskedInput id="phone_2" mask={MASKS.phone} className="block w-full" value={data.phone_2 ?? ''} onChange={(e) => setData('phone_2', e.target.value)} hasError={Boolean(getFieldError(errors, 'phone_2'))} />
                                     </FormField>
                                 )}
                             </FormGrid>
@@ -733,99 +632,155 @@ export default function PartnerForm({
                             </FormSection>
                         )}
 
-                        {!showEssentialCreate && show('addresses') && (
-                            <FormSection
+                        {show('addresses') && (
+                            <FormDetailSection
                                 title="Endereço principal"
                                 icon="location-dot"
                                 tone="emerald"
+                                persistKey="partner:address"
+                                errors={errors}
+                                fields={['addresses']}
                                 description="CEP preenche rua, bairro, cidade e UF. Endereços de entrega ou cobrança ficam na aba Endereços."
-                                collapsible={false}
+                                summary={primaryAddress
+                                    ? [
+                                        [primaryAddress.street, primaryAddress.number].filter(Boolean).join(', '),
+                                        [primaryAddress.city, primaryAddress.state].filter(Boolean).join('/'),
+                                    ]
+                                    : []}
+                                emptySummary="Sem endereço"
                             >
                                 {primaryAddress ? (
-                                    <>
-                                        <AddressFields
-                                            address={primaryAddress}
-                                            index={primaryAddressIndex}
-                                            onChange={updateAddress}
-                                            onPatch={patchAddress}
-                                            errors={errors}
-                                            addressTypes={addressTypes}
-                                            brazilianStates={brazilianStates}
-                                            hideType
-                                        />
-                                    </>
+                                    <AddressFields
+                                        address={primaryAddress}
+                                        index={primaryAddressIndex}
+                                        onChange={updateAddress}
+                                        onPatch={patchAddress}
+                                        errors={errors}
+                                        addressTypes={addressTypes}
+                                        brazilianStates={brazilianStates}
+                                        hideType
+                                    />
                                 ) : (
                                     <SecondaryButton type="button" onClick={addAddress}>
                                         Adicionar endereço
                                     </SecondaryButton>
                                 )}
-                            </FormSection>
+                            </FormDetailSection>
                         )}
 
-                        <FormAdvancedSection
-                            description={showEssentialCreate
-                                ? 'Endereço, WhatsApp, classificação, papéis e demais campos.'
-                                : 'Classificação, papéis, RG e demais campos.'}
-                            defaultOpen={!showEssentialCreate}
-                        >
-                                <div className="space-y-4">
-                                    {showEssentialCreate && show('addresses') && (
-                                        <FormSection
-                                            title="Endereço principal"
-                                            icon="location-dot"
-                                            tone="emerald"
-                                            description="Opcional no cadastro rápido. CEP preenche rua, bairro, cidade e UF."
-                                            collapsible={false}
-                                        >
-                                            {primaryAddress ? (
-                                                <AddressFields
-                                                    address={primaryAddress}
-                                                    index={primaryAddressIndex}
-                                                    onChange={updateAddress}
-                                                    onPatch={patchAddress}
-                                                    errors={errors}
-                                                    addressTypes={addressTypes}
-                                                    brazilianStates={brazilianStates}
-                                                    hideType
+                        {(show('phone_2') || showAdvancedWebsite) && (
+                            <FormDetailSection
+                                title="Contato adicional"
+                                icon="address-book"
+                                persistKey="partner:extra-contact"
+                                errors={errors}
+                                fields={['phone_2', 'website']}
+                                summary={[
+                                    { label: 'Tel. 2', value: data.phone_2 },
+                                    { label: 'Site', value: data.website },
+                                ]}
+                            >
+                                <FormGrid>
+                                        {show('phone_2') && (
+                                            <FormField label="Telefone 2" htmlFor="phone_2" span={4} error={getFieldError(errors, 'phone_2')}>
+                                                <MaskedInput id="phone_2" mask={MASKS.phone} className="block w-full" value={data.phone_2 ?? ''} onChange={(e) => setData('phone_2', e.target.value)} hasError={Boolean(getFieldError(errors, 'phone_2'))} />
+                                            </FormField>
+                                        )}
+                                        {showAdvancedWebsite && (
+                                            <FormField label="Site" htmlFor="website" span={8}>
+                                                <TextInput id="website" type="url" className="block w-full" value={data.website ?? ''} onChange={(e) => setData('website', e.target.value)} />
+                                            </FormField>
+                                        )}
+                                </FormGrid>
+                            </FormDetailSection>
+                        )}
+
+                        {(showAdvancedRg || showAdvancedBirthDate || showTradeName || showAdvancedIe || showAdvancedIm || showAdvancedIcms) && (
+                            <FormDetailSection
+                                title="Documentos"
+                                icon="file-lines"
+                                persistKey="partner:documents"
+                                errors={errors}
+                                fields={['identity_document', 'birth_date', 'trade_name', 'state_registration', 'municipal_registration', 'icms_taxpayer_type']}
+                                summary={[
+                                    showTradeName ? { label: isPj ? 'Fantasia' : 'Empresa', value: data.trade_name } : null,
+                                    showAdvancedRg ? { label: 'RG', value: data.identity_document } : null,
+                                    showAdvancedIe ? { label: 'IE', value: data.state_registration } : null,
+                                    showAdvancedIcms ? icmsTaxpayerTypeLabels[data.icms_taxpayer_type] : null,
+                                ]}
+                            >
+                                <FormGrid>
+                                        {showTradeName && (
+                                            <FormField label={isPj ? 'Nome fantasia' : 'Empresa / nome comercial'} htmlFor="trade_name" span={6}>
+                                                <TextInput id="trade_name" className="block w-full" value={data.trade_name} onChange={(e) => setData('trade_name', e.target.value)} />
+                                            </FormField>
+                                        )}
+                                        {showAdvancedRg && (
+                                            <FormField label="RG" htmlFor="identity_document" span={3}>
+                                                <TextInput id="identity_document" className="block w-full" value={data.identity_document ?? ''} onChange={(e) => setData('identity_document', e.target.value)} />
+                                            </FormField>
+                                        )}
+                                        {showAdvancedBirthDate && (
+                                            <FormField label="Data de nascimento" htmlFor="birth_date" span={3} error={getFieldError(errors, 'birth_date')}>
+                                                <TextInput
+                                                    id="birth_date"
+                                                    type="date"
+                                                    className="block w-full"
+                                                    value={data.birth_date ?? ''}
+                                                    onChange={(e) => setData('birth_date', e.target.value)}
+                                                    hasError={Boolean(getFieldError(errors, 'birth_date'))}
                                                 />
-                                            ) : (
-                                                <SecondaryButton type="button" onClick={addAddress}>
-                                                    Adicionar endereço
-                                                </SecondaryButton>
-                                            )}
-                                        </FormSection>
-                                    )}
-                                    {(showEssentialCreate && (show('whatsapp') || show('phone_2'))) && (
-                                        <FormGrid>
-                                            {show('whatsapp') && (
-                                                <FormField label="WhatsApp" htmlFor="whatsapp" span={6} error={getFieldError(errors, 'whatsapp')}>
-                                                    <WhatsAppInput
-                                                        id="whatsapp"
-                                                        phone={data.whatsapp}
-                                                        countryCode={data.whatsapp_country_code ?? '55'}
-                                                        onPhoneChange={(value) => setData('whatsapp', value)}
-                                                        onCountryChange={(value) => setData('whatsapp_country_code', value)}
-                                                        hasError={Boolean(getFieldError(errors, 'whatsapp'))}
-                                                    />
-                                                </FormField>
-                                            )}
-                                            {show('phone_2') && (
-                                                <FormField label="Telefone 2" htmlFor="phone_2" span={6} error={getFieldError(errors, 'phone_2')}>
-                                                    <MaskedInput id="phone_2" mask={MASKS.phone} className="block w-full" value={data.phone_2 ?? ''} onChange={(e) => setData('phone_2', e.target.value)} hasError={Boolean(getFieldError(errors, 'phone_2'))} />
-                                                </FormField>
-                                            )}
-                                        </FormGrid>
-                                    )}
-                                    <FormGrid>
+                                            </FormField>
+                                        )}
+                                        {showAdvancedIe && (
+                                            <FormField label="IE" htmlFor="state_registration" span={4}>
+                                                <TextInput id="state_registration" className="block w-full" value={data.state_registration ?? ''} onChange={(e) => setData('state_registration', e.target.value)} />
+                                            </FormField>
+                                        )}
+                                        {showAdvancedIm && (
+                                            <FormField label="IM" htmlFor="municipal_registration" span={4}>
+                                                <TextInput id="municipal_registration" className="block w-full" value={data.municipal_registration ?? ''} onChange={(e) => setData('municipal_registration', e.target.value)} />
+                                            </FormField>
+                                        )}
+                                        {showAdvancedIcms && (
+                                            <FormField label="Contribuinte" htmlFor="icms_taxpayer_type" span={4}>
+                                                <Select id="icms_taxpayer_type" value={data.icms_taxpayer_type ?? ''} onChange={(e) => setData('icms_taxpayer_type', e.target.value)} allowEmpty>
+                                                    {Object.entries(icmsTaxpayerTypeLabels).map(([value, label]) => (
+                                                        <option key={value} value={value}>{label}</option>
+                                                    ))}
+                                                </Select>
+                                            </FormField>
+                                        )}
+                                </FormGrid>
+                            </FormDetailSection>
+                        )}
+
+                        <FormDetailSection
+                            title="Classificação"
+                            icon="tags"
+                            tone="violet"
+                            persistKey="partner:classification"
+                            errors={errors}
+                            fields={['status', 'partner_origin_id', 'partner_classification_id', 'is_client', 'is_supplier', 'is_lead', 'is_carrier', 'is_representative', 'is_employee']}
+                            summary={[
+                                showAdvancedType ? (partnerTypeLabels[data.type] ?? data.type) : null,
+                                showAdvancedStatus ? (statusDefinitions.find((entry) => entry.key === data.status)?.label ?? (data.status === 'inactive' ? 'Inativo' : 'Ativo')) : null,
+                                showAdvancedOrigin ? { label: 'Origem', value: optionLabel(partnerOrigins, data.partner_origin_id) } : null,
+                                showAdvancedClassification ? { label: 'Classificação', value: optionLabel(partnerClassifications, data.partner_classification_id) } : null,
+                                !partnerRole ? Object.entries(partnerRoleLabels).filter(([key]) => Boolean(data[key])).map(([, label]) => label).join(', ') : null,
+                            ]}
+                        >
+                            <div className="space-y-4">
+                                <FormGrid>
                                         {showAdvancedType && (
-                                            <FormField label="Tipo" htmlFor="type" span={advancedSpans.type ?? 2}>
+                                            <FormField label="Tipo" htmlFor="type" span={3}>
                                                 <p className="py-2 text-sm text-gray-700 dark:text-gray-200">
                                                     {partnerTypeLabels[data.type] ?? data.type}
                                                 </p>
                                             </FormField>
                                         )}
                                         {showAdvancedStatus && (
-                                            <FormField label="Situação" htmlFor="status" required={req('status')} span={advancedSpans.status ?? 2} error={getFieldError(errors, 'status')}>
+                                            <FormField label="Situação" htmlFor="status" span={3} error={getFieldError(errors, 'status')}>
                                                 <Select id="status" value={data.status} onChange={(e) => setData('status', e.target.value)} hasError={Boolean(getFieldError(errors, 'status'))}>
                                                     {statusDefinitions.length > 0 ? (
                                                         statusDefinitions.map((s) => (
@@ -840,49 +795,8 @@ export default function PartnerForm({
                                                 </Select>
                                             </FormField>
                                         )}
-                                        {showAdvancedRg && (
-                                            <FormField label="RG" htmlFor="identity_document" span={advancedSpans.rg ?? 2}>
-                                                <TextInput id="identity_document" className="block w-full" value={data.identity_document ?? ''} onChange={(e) => setData('identity_document', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                        {showAdvancedBirthDate && (
-                                            <FormField label="Data de nascimento" htmlFor="birth_date" span={advancedSpans.birth_date ?? 2} error={getFieldError(errors, 'birth_date')}>
-                                                <TextInput
-                                                    id="birth_date"
-                                                    type="date"
-                                                    className="block w-full"
-                                                    value={data.birth_date ?? ''}
-                                                    onChange={(e) => setData('birth_date', e.target.value)}
-                                                    hasError={Boolean(getFieldError(errors, 'birth_date'))}
-                                                />
-                                            </FormField>
-                                        )}
-                                        {showAdvancedIe && (
-                                            <FormField label="IE" htmlFor="state_registration" span={advancedSpans.ie ?? 2}>
-                                                <TextInput id="state_registration" className="block w-full" value={data.state_registration ?? ''} onChange={(e) => setData('state_registration', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                        {showAdvancedIm && (
-                                            <FormField label="IM" htmlFor="municipal_registration" span={advancedSpans.im ?? 2}>
-                                                <TextInput id="municipal_registration" className="block w-full" value={data.municipal_registration ?? ''} onChange={(e) => setData('municipal_registration', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                        {showAdvancedIcms && (
-                                            <FormField label="Contribuinte" htmlFor="icms_taxpayer_type" span={advancedSpans.icms ?? 3}>
-                                                <Select id="icms_taxpayer_type" value={data.icms_taxpayer_type ?? ''} onChange={(e) => setData('icms_taxpayer_type', e.target.value)} allowEmpty>
-                                                    {Object.entries(icmsTaxpayerTypeLabels).map(([value, label]) => (
-                                                        <option key={value} value={value}>{label}</option>
-                                                    ))}
-                                                </Select>
-                                            </FormField>
-                                        )}
-                                        {showTradeName && (
-                                            <FormField label={isPj ? 'Nome fantasia' : 'Empresa / nome comercial'} htmlFor="trade_name" span={advancedSpans.trade ?? 4}>
-                                                <TextInput id="trade_name" className="block w-full" value={data.trade_name} onChange={(e) => setData('trade_name', e.target.value)} />
-                                            </FormField>
-                                        )}
                                         {showAdvancedOrigin && (
-                                            <FormField label="Origem / canal" htmlFor="partner_origin_id" span={advancedSpans.origin ?? 3} error={getFieldError(errors, 'partner_origin_id')}>
+                                            <FormField label="Origem / canal" htmlFor="partner_origin_id" span={3} error={getFieldError(errors, 'partner_origin_id')}>
                                                 <EntityRelationField
                                                     relationKey="partnerOrigin"
                                                     id="partner_origin_id"
@@ -895,7 +809,7 @@ export default function PartnerForm({
                                             </FormField>
                                         )}
                                         {showAdvancedClassification && (
-                                            <FormField label="Classificação" htmlFor="partner_classification_id" span={advancedSpans.classification ?? 3} error={getFieldError(errors, 'partner_classification_id')}>
+                                            <FormField label="Classificação" htmlFor="partner_classification_id" span={3} error={getFieldError(errors, 'partner_classification_id')}>
                                                 <EntityRelationField
                                                     relationKey="partnerClassification"
                                                     id="partner_classification_id"
@@ -907,13 +821,7 @@ export default function PartnerForm({
                                                 />
                                             </FormField>
                                         )}
-                                        {showAdvancedWebsite && (
-                                            <FormField label="Site" htmlFor="website" span={advancedSpans.website ?? 4}>
-                                                <TextInput id="website" type="url" className="block w-full" value={data.website ?? ''} onChange={(e) => setData('website', e.target.value)} />
-                                            </FormField>
-                                        )}
-                                    </FormGrid>
-
+                                </FormGrid>
                                     {!partnerRole && (
                                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                                             {Object.entries(partnerRoleLabels)
@@ -930,8 +838,8 @@ export default function PartnerForm({
                                             ))}
                                         </div>
                                     )}
-                                </div>
-                            </FormAdvancedSection>
+                            </div>
+                        </FormDetailSection>
                     </FormLayout>
                 )}
 

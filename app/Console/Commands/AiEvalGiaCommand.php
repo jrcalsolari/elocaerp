@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Ai\Evals\GiaEvalCases;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Ai\CockpitVoiceChatService;
@@ -36,6 +38,8 @@ class AiEvalGiaCommand extends Command
 
     public function handle(CockpitVoiceChatService $chat): int
     {
+        AiUsageContext::remember(['source' => AiUsageSource::Eval, 'eval_command' => $this->getName()]);
+
         $tenant = Tenant::query()->find($this->option('tenant'));
         $user = User::query()->where('email', $this->option('user'))->first();
 

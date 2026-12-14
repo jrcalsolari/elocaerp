@@ -127,20 +127,21 @@ class QuotationItemClassifier
             $blockReason = 'Inclua ao menos um item para converter.';
         }
 
+        /** Artigo concorda com o gênero do documento gerado (QA2-X-009: "uma locação", não "um locação"). */
         $targets = [];
 
         if ($hasSale) {
-            $targets[] = 'pedido de venda';
+            $targets[] = 'um pedido de venda';
         }
 
         if ($hasRental) {
-            $targets[] = 'locação';
+            $targets[] = 'uma locação';
         }
 
         $summary = match (count($targets)) {
             0 => 'Nenhum documento será gerado.',
-            1 => 'Será gerado um '.$targets[0].'.',
-            default => 'Serão gerados um '.implode(' e uma ', $targets).'.',
+            1 => ($hasRental ? 'Será gerada ' : 'Será gerado ').$targets[0].'.',
+            default => 'Serão gerados '.implode(' e ', $targets).'.',
         };
 
         return [
@@ -170,7 +171,8 @@ class QuotationItemClassifier
      *     sale_total: float,
      *     rental_total: float,
      *     summary: string,
-     *     missing_fields: array<string, string>
+     *     missing_fields: array<string, string>,
+     *     expiry_warning: string|null
      * }
      */
     public static function preview(CommercialDocument $document): array
@@ -185,7 +187,22 @@ class QuotationItemClassifier
             ...$breakdown,
             'ready' => $breakdown['can_convert'] && $missingFields === [],
             'missing_fields' => $missingFields,
+            'expiry_warning' => self::expiryWarning($document),
         ];
+    }
+
+    /**
+     * QA2-COM-037: orçamento vencido converte, mas o modal avisa que os preços podem ter mudado.
+     */
+    public static function expiryWarning(CommercialDocument $document): ?string
+    {
+        $validUntil = $document->valid_until;
+
+        if ($validUntil === null || $validUntil->toDateString() >= now()->toDateString()) {
+            return null;
+        }
+
+        return "Este orçamento venceu em {$validUntil->format('d/m/Y')}. Confira preços e condições com o cliente antes de converter.";
     }
 
     /**

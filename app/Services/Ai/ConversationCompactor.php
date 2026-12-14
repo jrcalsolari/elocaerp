@@ -4,6 +4,8 @@ namespace App\Services\Ai;
 
 use App\Ai\Runtime\AgentKernel;
 use App\Ai\Runtime\ConversationHistory;
+use App\Ai\Usage\AiUsageContext;
+use App\Enums\AiUsageSource;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use Illuminate\Support\Facades\DB;
@@ -55,12 +57,15 @@ class ConversationCompactor
         };
 
         $prompt = trim($existingSummary."\n\n".$transcript);
-        $response = app(AgentKernel::class)->prompt(
-            $summaryAgent,
-            Str::limit($prompt, 120000),
-            AgentKernel::ROLE_UTILITY,
-            ['conversation_id' => $conversation->id, 'user_id' => $conversation->user_id],
-            timeout: min(60, (int) config('ai_assistant.timeout', 120)),
+        $response = AiUsageContext::scope(
+            ['source' => AiUsageSource::Compaction, 'agent_label' => 'ConversationSummaryAgent'],
+            fn () => app(AgentKernel::class)->prompt(
+                $summaryAgent,
+                Str::limit($prompt, 120000),
+                AgentKernel::ROLE_UTILITY,
+                ['conversation_id' => $conversation->id, 'user_id' => $conversation->user_id],
+                timeout: min(60, (int) config('ai_assistant.timeout', 120)),
+            ),
         );
 
         $context = is_array($conversation->context) ? $conversation->context : [];

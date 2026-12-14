@@ -21,6 +21,11 @@ import { commercialDocumentHref, openCommercialDocument } from '@/utils/commerci
 import { formatMoney } from '@/utils/money';
 import { formatProductLabel } from '@/utils/productLabel';
 import { formatQty } from '@/utils/quantity';
+import { useConfirm } from '@/Components/ConfirmDialog';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
+import { reloadModalProps } from '@/hooks/useWorkspaceModal';
+import { reloadWorkspacePartial } from '@/utils/workspacePartialVisit';
+import { router } from '@inertiajs/react';
 
 const paymentTermsLabels = {
     cash: 'À vista',
@@ -69,11 +74,47 @@ function ItemsTable({ items, emptyLabel = 'Nenhum item.' }) {
 export default function SaleReturnShowPanel({
     record,
     exchangeSale = null,
+    saleNfe = null,
     onClose = null,
 }) {
+    const confirm = useConfirm();
+
     if (!record) {
         return null;
     }
+
+    const reloadReturn = () => {
+        if (onClose && record?.id) {
+            reloadModalProps({ _modal: 'show', _record: record.id }, ['modalProps']);
+
+            return;
+        }
+
+        reloadWorkspacePartial({}, ['modalProps']);
+    };
+
+    // QA2-COM-063 (RN-AUD-02/05): devolução com efeito se cancela com motivo; o cancelamento estorna o estoque,
+    // o abatimento dos títulos da venda, o reembolso e a venda de troca.
+    const handleCancel = async () => {
+        const reason = await confirm({
+            title: 'Cancelar devolução?',
+            message: 'A entrada no estoque será estornada, o abatimento nos títulos a receber da venda será desfeito e o reembolso (e a venda de troca, se houver) será cancelado.',
+            confirmLabel: 'Sim, cancelar',
+            cancelLabel: 'Voltar',
+            prompt: documentCancelReasonPrompt,
+        });
+
+        if (!reason) {
+            return;
+        }
+
+        router.post(route('commercial.documents.cancel', record.id), { reason }, {
+            preserveScroll: true,
+            onSuccess: reloadReturn,
+        });
+    };
+
+    const canCancel = !['cancelled', 'draft'].includes(record.status);
 
     const metadata = record.metadata ?? {};
     const isExchange = Boolean(metadata.is_exchange);
@@ -93,6 +134,9 @@ export default function SaleReturnShowPanel({
 
     const refundAmount = Number(metadata.refund_amount ?? 0);
     const financialTitles = record.financial_titles ?? record.financialTitles ?? [];
+    const abatements = metadata.receivable_abatements ?? [];
+    const abatementTotal = Number(metadata.receivable_abatement_total ?? 0);
+    const cancellationReason = metadata.cancellation?.reason ?? null;
 
     return (
         <div className="space-y-5">
@@ -134,7 +178,25 @@ export default function SaleReturnShowPanel({
                             : '—',
                     },
                 ].filter(Boolean)}
+                actions={canCancel
+                    ? [{ key: 'cancel', label: 'Cancelar devolução', icon: 'ban', variant: 'danger', onClick: handleCancel }]
+                    : []}
             />
+
+            {cancellationReason ? (
+                <div role="note" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-100">
+                    Devolução cancelada: {cancellationReason}
+                </div>
+            ) : null}
+
+            {saleNfe && record.status !== 'cancelled' ? (
+                <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+                    A venda {record.parent?.number} tem a NF-e {saleNfe.number ?? ''} autorizada
+                    {saleNfe.access_key ? ` (chave ${saleNfe.access_key})` : ''}. A mercadoria devolvida precisa da NF-e de devolução
+                    (entrada, finalidade 4, referenciando essa chave), emitida pela empresa ou recebida do cliente. O sistema ainda não
+                    emite a NF-e de devolução: emita-a no emissor fiscal e registre a chave nas observações.
+                </div>
+            ) : null}
 
             <ShowLayout
                 aside={(
@@ -149,6 +211,8 @@ export default function SaleReturnShowPanel({
                         returnTotal={Number(record.total ?? 0)}
                         exchangeTotal={Number(metadata.exchange_total ?? exchangeSale?.total ?? 0)}
                         refundAmount={refundAmount}
+                        abatement={abatementTotal}
+                        refundable={refundAmount}
                     />
                 )}
             >
@@ -159,6 +223,20 @@ export default function SaleReturnShowPanel({
                 {isExchange ? (
                     <ShowSection title="Produtos da troca" icon="right-left" count={exchangeSale?.items?.length ?? 0} flush>
                         <ItemsTable items={exchangeSale?.items} emptyLabel="Nenhum produto na troca." />
+                    </ShowSection>
+                ) : null}
+
+                {abatements.length > 0 ? (
+                    <ShowSection title="Abatimento no a receber da venda" icon="file-invoice-dollar" count={abatements.length} flush>
+                        <ShowTable
+                            rows={abatements}
+                            getKey={(row) => row.title_id}
+                            columns={[
+                                { key: 'description', label: 'Título', render: (row) => row.description ?? '—' },
+                                { key: 'due_date', label: 'Vencimento', render: (row) => formatDate(row.due_date) },
+                                { key: 'amount', label: 'Abatido', align: 'end', render: (row) => <span className="font-semibold">{formatMoney(row.amount)}</span> },
+                            ]}
+                        />
                     </ShowSection>
                 ) : null}
 

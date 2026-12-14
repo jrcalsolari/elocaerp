@@ -30,6 +30,7 @@ import axios from 'axios';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { addCalendarDays, toCalendarDateInput } from '@/utils/datetime';
 import { formatMoney } from '@/utils/money';
+import { ACTIVE_PARTNERS_ONLY } from '@/config/entityRelations';
 
 const WIZARD_PHASES = [
     { id: 'client', label: 'Cliente', title: 'Cliente e prazo', description: 'Quem vai alugar e por quanto tempo.' },
@@ -989,6 +990,7 @@ export function RentalWizardForm({ partners, products, serviceActivities = [], r
                         value={data.partner_id ?? ''}
                         onChange={(val) => setData('partner_id', val || null)}
                         options={partners}
+                        searchParams={ACTIVE_PARTNERS_ONLY}
                         hasError={Boolean(getFieldError(mergedErrors, 'partner_id'))}
                     />
                 </FormField>

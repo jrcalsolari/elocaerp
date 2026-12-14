@@ -17,7 +17,8 @@ import {
     commercialDocumentStatusTones,
     saleReturnTypeLabels,
 } from '@/config/constants';
-import { useCrudListPage } from '@/hooks/useCrudListPage';
+import { useCancelListPage } from '@/hooks/useCancelListPage';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import { useMemo } from 'react';
 import { formatMoney } from '@/utils/money';
 import { commercialScreenItems } from '@/Pages/Commercial/Partials/CommercialScreenLinks';
@@ -30,11 +31,19 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, createFo
     const { open: openPrintPreview } = usePrintPreview();
     const activeCreateProps = modal?.type === 'create' ? createFormProps : modalProps;
 
-    const { actionsColumn, bulkActionsBar, tableSelectionProps, cardActionsFor } = useCrudListPage({
+    // QA2-COM-063: devolução com efeito se cancela com motivo (estorna estoque e títulos); só o rascunho se exclui.
+    const { actionsColumn, bulkActionsBar, tableSelectionProps, cardActionsFor } = useCancelListPage({
         rows: items?.data ?? [],
+        cancelRoute: (id) => route('commercial.documents.cancel', id),
+        bulkCancelRoute: route('commercial.documents.bulk-cancel'),
+        bulkCancelPrompt: documentCancelReasonPrompt,
+        cancelPrompt: documentCancelReasonPrompt,
         destroyRoute: (id) => route('operation.returns.destroy', id),
-        bulkDestroyRoute: route('operation.returns.bulk-destroy'),
         entityLabel: 'devolução',
+        cancelRowLabel: 'Cancelar devolução',
+        bulkCancelLabel: 'Cancelar selecionadas',
+        canCancelRow: (row) => !['cancelled', 'draft'].includes(row.status),
+        canDeleteRow: (row) => row.status === 'draft',
         extraActions: (row) => [
             {
                 key: 'show',
@@ -191,6 +200,7 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, createFo
                     <SaleReturnShowPanel
                         record={props.record}
                         exchangeSale={props.exchangeSale}
+                        saleNfe={props.saleNfe}
                         onClose={onClose}
                     />
                 )}

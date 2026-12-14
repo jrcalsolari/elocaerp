@@ -1,14 +1,15 @@
 import EntityRelationField from '@/Components/Form/EntityRelationField';
-import { addCalendarDays, toCalendarDateInput } from '@/utils/datetime';
+import { addCalendarDays, formatDate, toCalendarDateInput } from '@/utils/datetime';
 import FormActions from '@/Components/Form/FormActions';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import SecondaryButton from '@/Components/SecondaryButton';
 import TextInput from '@/Components/TextInput';
 import FormSection from '@/Components/FormSection';
 import { textareaClasses } from '@/config/formClasses';
-import { hideWhenSingleOption, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
+import { hasChoice, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
 import { getFieldError } from '@/utils/formErrors';
 import { useForm } from '@inertiajs/react';
 import { useEffect, useId } from 'react';
@@ -125,30 +126,48 @@ export function PurchaseQuoteCreateForm({
         </FormSection>
     );
 
-    const advancedSections = (
-        <>
-            <FormGrid>
-                {!hideWhenSingleOption(branches, showEssentialCreate) && (
-                    <FormField label="Filial" htmlFor="branch_id" span={4} error={getFieldError(errors, 'branch_id')}>
-                        <EntityRelationField
-                            relationKey="branch"
-                            value={data.branch_id ?? ''}
-                            onChange={(val) => setData('branch_id', val || '')}
-                            options={branches}
-                        />
-                    </FormField>
-                )}
-                <FormField label="Data" htmlFor="issue_date" span={4} error={getFieldError(errors, 'issue_date')}>
-                    <TextInput type="date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
-                </FormField>
-                <FormField label="Prazo de recebimento" htmlFor="valid_until" span={4} error={getFieldError(errors, 'valid_until')}>
-                    <TextInput type="date" className="block w-full" value={data.valid_until} onChange={(e) => setData('valid_until', e.target.value)} />
-                </FormField>
-            </FormGrid>
+    const extraSuppliers = data.supplier_ids.slice(1);
 
-            <FormSection title="Fornecedores adicionais" icon="truck-field" collapsible={false}>
+    return (
+        <form id={formId} onSubmit={submit} className="space-y-5">
+            <FormContextBar
+                items={[
+                    {
+                        key: 'branch_id',
+                        id: 'branch_id',
+                        label: 'Filial',
+                        icon: 'building',
+                        relationKey: 'branch',
+                        value: data.branch_id ?? '',
+                        options: branches,
+                        onChange: (val) => setData('branch_id', val || ''),
+                        error: getFieldError(errors, 'branch_id'),
+                        hidden: !hasChoice(branches),
+                    },
+                ]}
+            />
+
+            {sequencePreview ? (
+                <p className="text-xs text-gray-500">
+                    Próximo código: <strong className="text-gray-700 dark:text-gray-200">{sequencePreview}</strong>
+                </p>
+            ) : null}
+
+            <FormSection title="Cotação" icon="file-signature" dataTourSection="dados" description="Para quem você vai pedir preço. Pode convidar mais de um fornecedor." collapsible={false}>
                 <div className="space-y-3">
-                    {data.supplier_ids.map((supplierId) => {
+                    <FormGrid>
+                        <FormField label="Fornecedor" htmlFor="supplier_id" required span={12} error={getFieldError(errors, 'supplier_ids')}>
+                            <EntityRelationField
+                                relationKey="supplierPartner"
+                                id="supplier_id"
+                                value={primarySupplierId}
+                                onChange={(val) => setPrimarySupplier(val || '')}
+                                options={suppliers}
+                                hasError={Boolean(getFieldError(errors, 'supplier_ids'))}
+                            />
+                        </FormField>
+                    </FormGrid>
+                    {extraSuppliers.map((supplierId) => {
                         const supplier = suppliers.find((entry) => String(entry.id) === String(supplierId));
 
                         return (
@@ -157,69 +176,60 @@ export function PurchaseQuoteCreateForm({
                                     <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{supplier?.name ?? supplierId}</p>
                                     {supplier?.email ? <p className="text-xs text-gray-500">{supplier.email}</p> : null}
                                 </div>
-                                {data.supplier_ids.length > 1 && (
-                                    <SecondaryButton type="button" onClick={() => removeSupplier(supplierId)}>
-                                        Remover
-                                    </SecondaryButton>
-                                )}
+                                <SecondaryButton type="button" onClick={() => removeSupplier(supplierId)}>
+                                    Remover
+                                </SecondaryButton>
                             </div>
                         );
                     })}
-                    {data.supplier_ids.length < suppliers.length && (
+                    {primarySupplierId && data.supplier_ids.length < suppliers.length && (
                         <SecondaryButton type="button" onClick={addSupplier}>
-                            Adicionar fornecedor
+                            Convidar outro fornecedor
                         </SecondaryButton>
                     )}
                 </div>
             </FormSection>
 
-            <FormGrid>
-                <FormField label="Visíveis ao fornecedor" span={12} error={getFieldError(errors, 'notes')}>
-                    <textarea rows={3} value={data.notes} onChange={(e) => setData('notes', e.target.value)} className={textareaClasses} />
-                </FormField>
-                <FormField label="Internas" span={12} error={getFieldError(errors, 'internal_notes')}>
-                    <textarea rows={3} value={data.internal_notes} onChange={(e) => setData('internal_notes', e.target.value)} className={textareaClasses} />
-                </FormField>
-            </FormGrid>
-        </>
-    );
+            {productItemsSection}
 
-    return (
-        <form id={formId} onSubmit={submit} className="space-y-5">
-            {sequencePreview ? (
-                <p className="text-xs text-gray-500">
-                    Próximo código: <strong className="text-gray-700 dark:text-gray-200">{sequencePreview}</strong>
-                </p>
-            ) : null}
+            <FormDetailSection
+                title="Prazos"
+                icon="calendar-days"
+                persistKey="purchase-quote:dates"
+                errors={errors}
+                fields={['issue_date', 'valid_until']}
+                summary={[
+                    data.issue_date ? { label: 'Data', value: formatDate(data.issue_date) } : null,
+                    data.valid_until ? { label: 'Receber até', value: formatDate(data.valid_until) } : null,
+                ]}
+            >
+                <FormGrid>
+                    <FormField label="Data" htmlFor="issue_date" span={6} error={getFieldError(errors, 'issue_date')}>
+                        <TextInput type="date" id="issue_date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
+                    </FormField>
+                    <FormField label="Prazo de recebimento" htmlFor="valid_until" span={6} error={getFieldError(errors, 'valid_until')}>
+                        <TextInput type="date" id="valid_until" className="block w-full" value={data.valid_until} onChange={(e) => setData('valid_until', e.target.value)} />
+                    </FormField>
+                </FormGrid>
+            </FormDetailSection>
 
-            {showEssentialCreate ? (
-                <>
-                    <FormSection title="Cotação" icon="file-signature" description="Fornecedor e item solicitado. Filial e datas usam o padrão do tenant." collapsible={false}>
-                        <FormGrid>
-                            <FormField label="Fornecedor" htmlFor="supplier_id" required span={12} error={getFieldError(errors, 'supplier_ids')}>
-                                <EntityRelationField
-                                    relationKey="supplierPartner"
-                                    value={primarySupplierId}
-                                    onChange={(val) => setPrimarySupplier(val || '')}
-                                    options={suppliers}
-                                    hasError={Boolean(getFieldError(errors, 'supplier_ids'))}
-                                />
-                            </FormField>
-                        </FormGrid>
-                    </FormSection>
-                    {productItemsSection}
-                    <FormAdvancedSection description="Filial, datas, fornecedores extras e observações.">
-                        {advancedSections}
-                    </FormAdvancedSection>
-                </>
-            ) : (
-                <>
-                    <FormSection title="Dados gerais" icon="file-signature" collapsible={false}>
-                        {advancedSections}
-                    </FormSection>
-                    {productItemsSection}
-                </>
-            )}
+            <FormDetailSection
+                title="Observações"
+                icon="comment"
+                persistKey="purchase-quote:notes"
+                errors={errors}
+                fields={['notes', 'internal_notes']}
+                summary={[data.notes ? 'Para o fornecedor' : null, data.internal_notes ? 'Internas' : null]}
+            >
+                <FormGrid>
+                    <FormField label="Visíveis ao fornecedor" htmlFor="notes" span={12} error={getFieldError(errors, 'notes')}>
+                        <textarea id="notes" rows={3} value={data.notes} onChange={(e) => setData('notes', e.target.value)} className={textareaClasses} />
+                    </FormField>
+                    <FormField label="Internas" htmlFor="internal_notes" span={12} error={getFieldError(errors, 'internal_notes')}>
+                        <textarea id="internal_notes" rows={3} value={data.internal_notes} onChange={(e) => setData('internal_notes', e.target.value)} className={textareaClasses} />
+                    </FormField>
+                </FormGrid>
+            </FormDetailSection>
 
             <FormActions formId={formId} processing={processing} submitLabel="Registrar cotação" onCancel={onCancel} cancelHref={cancelHref} />
         </form>

@@ -9,6 +9,8 @@ export default function SaleReturnSummaryPanel({
     returnTotal = 0,
     exchangeTotal = 0,
     refundAmount = 0,
+    abatement = 0,
+    refundable = null,
 }) {
     const difference = Math.round((returnTotal - exchangeTotal) * 100) / 100;
 
@@ -67,10 +69,16 @@ export default function SaleReturnSummaryPanel({
                         <span className="tabular-nums text-gray-800 dark:text-gray-100">{formatMoney(exchangeTotal)}</span>
                     </div>
                 )}
-                {difference > 0 && (
+                {abatement > 0 && (
+                    <div className="flex justify-between text-gray-500 dark:text-gray-400">
+                        <span>Abatido no a receber</span>
+                        <span className="tabular-nums text-gray-800 dark:text-gray-100">{formatMoney(abatement)}</span>
+                    </div>
+                )}
+                {(refundable ?? difference) > 0 && (
                     <div className="flex justify-between text-gray-500 dark:text-gray-400">
                         <span>Estorno</span>
-                        <span className="tabular-nums text-amber-700 dark:text-amber-300">{formatMoney(refundAmount || difference)}</span>
+                        <span className="tabular-nums text-amber-700 dark:text-amber-300">{formatMoney(refundAmount || (refundable ?? difference))}</span>
                     </div>
                 )}
             </div>

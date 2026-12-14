@@ -8,6 +8,7 @@ use App\Http\Requests\Concerns\MergesTenantRequiredFields;
 use App\Models\Asset;
 use App\Services\Asset\AssetService;
 use App\Services\Stock\StockLedger;
+use Illuminate\Validation\Rule;
 
 class UpdateAssetRequest extends BaseAssetRequest
 {
@@ -23,13 +24,17 @@ class UpdateAssetRequest extends BaseAssetRequest
      */
     public function rules(): array
     {
-        $assetId = $this->route('asset')?->id;
-
-        return $this->mergeTenantRequiredFields(
-            $this->sharedRules($assetId),
+        $asset = $this->route('asset');
+        $rules = $this->mergeTenantRequiredFields(
+            $this->sharedRules($asset?->id),
             EntityType::Asset,
             FormRequiredScope::Asset,
         );
+
+        // QA2-COM-053 (RN-AUD-03): a situação só muda pelas ações de situação (máquina de estados, com movimento).
+        $rules['status'] = ['nullable', 'string', Rule::in(array_filter([(string) ($asset?->status ?? '')]))];
+
+        return $rules;
     }
 
     /**
@@ -37,7 +42,9 @@ class UpdateAssetRequest extends BaseAssetRequest
      */
     public function messages(): array
     {
-        return $this->sharedMessages();
+        return array_merge($this->sharedMessages(), [
+            'status.in' => 'A situação do bem não muda pelo Editar: use as ações de situação do bem.',
+        ]);
     }
 
     public function withValidator($validator): void

@@ -20,15 +20,6 @@ const tabs = [
     { id: 'impressao', label: 'Impressão', icon: 'print' },
 ];
 
-const nfceModeOptions = [
-    { value: '0', label: 'Desabilitado' },
-    { value: '1', label: 'Confirmar antes de emitir' },
-];
-
-function visibleNfceEmitMode(mode) {
-    return mode === '1' ? '1' : '0';
-}
-
 const cashMovementChartFields = [
     { key: 'opening_chart_of_account_id', label: 'Abertura de caixa', hint: 'Fundo de troco ao abrir turno.' },
     { key: 'supply_chart_of_account_id', label: 'Reforço de caixa', hint: 'Entrada de numerário durante o turno.' },
@@ -45,6 +36,7 @@ export default function Index({
     costCenters = [],
     salesChannels = [],
     scales = [],
+    nfceBranches = [],
 }) {
     const [activeTab, setActiveTab] = useState('financeiro');
 
@@ -64,7 +56,6 @@ export default function Index({
         auto_post_opening_to_financial: Boolean(settings.auto_post_opening_to_financial),
         require_salesperson: Boolean(settings.require_salesperson),
         require_partner: Boolean(settings.require_partner),
-        emit_nfce_mode: visibleNfceEmitMode(settings.emit_nfce_mode),
         receipt_footer_text: settings.receipt_footer_text ?? '',
     });
 
@@ -225,23 +216,31 @@ export default function Index({
                                             ))}
                                         </Select>
                                     </FormField>
-                                    <FormField
-                                        label="Emitir NFC-e no PDV"
-                                        span={6}
-                                        error={getFieldError(form.errors, 'emit_nfce_mode')}
-                                    >
-                                        <Select
-                                            className="block w-full"
-                                            value={form.data.emit_nfce_mode}
-                                            onChange={(e) => form.setData('emit_nfce_mode', e.target.value)}
-                                            hasError={Boolean(getFieldError(form.errors, 'emit_nfce_mode'))}
-                                        >
-                                            {nfceModeOptions.map((option) => (
-                                                <option key={option.value} value={option.value}>
-                                                    {option.label}
-                                                </option>
-                                            ))}
-                                        </Select>
+                                    <FormField label="Emitir NFC-e no PDV" span={6}>
+                                        <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
+                                            <p>
+                                                Configurado por filial, no cadastro da filial (área fiscal). Todos os
+                                                caixas da filial seguem a filial e usam a mesma numeração de NFC-e.
+                                            </p>
+                                            {nfceBranches.length > 0 && (
+                                                <ul className="mt-2 space-y-0.5 text-xs">
+                                                    {nfceBranches.map((branch) => (
+                                                        <li key={branch.id}>
+                                                            {branch.name}:{' '}
+                                                            <span
+                                                                className={
+                                                                    branch.nfce_emission_enabled
+                                                                        ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                                                        : 'text-gray-500'
+                                                                }
+                                                            >
+                                                                {branch.nfce_emission_enabled ? 'emite NFC-e' : 'sem NFC-e'}
+                                                            </span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
                                     </FormField>
                                 </FormGrid>
 

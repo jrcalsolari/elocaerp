@@ -16,6 +16,8 @@ final class RoutePermissionHeuristics
      * @var array<string, string>
      */
     private const EXACT_ROUTE_PERMISSIONS = [
+        // QA2-COM-053: desfazer a venda do bem é uma transição de patrimônio.
+        'products.assets.reverse-sale' => 'products.approve',
         // Assistente de importação das telas de cadastro: "pode importar dados"; o controller ainda
         // exige a permissão de inclusão/alteração do cadastro de destino.
         'imports.template' => 'platform.import_export.create',
@@ -129,6 +131,10 @@ final class RoutePermissionHeuristics
         'api.field.me' => 'field.visits.view',
         'api.field.mobile.agenda.apply-optimize' => 'field.visits.update',
         'api.field.mobile.agenda.reorder' => 'field.visits.update',
+        'settings.statuses.workflow.update' => 'settings.statuses.workflow',
+        'settings.statuses.reorder' => 'settings.statuses.update',
+        'settings.statuses.initial' => 'settings.statuses.update',
+        'settings.statuses.base-default' => 'settings.statuses.update',
         'automation.flows.run' => 'automation.flows.update',
         'platform.inbound-webhooks.rotate-secret' => 'platform.inbound_webhooks.update',
         'platform.inbound-webhooks.rotate-token' => 'platform.inbound_webhooks.update',
@@ -393,6 +399,8 @@ final class RoutePermissionHeuristics
         'assign-assets' => 'update',
         'assign' => 'assign',
         'transition' => 'approve',
+        // QA2-FIN-004: reabrir desfaz a aprovação (cancela títulos e volta a rascunho); exige a mesma permissão de aprovar.
+        'reopen' => 'approve',
         'occurrences.store' => 'update',
         'supplier-quotes' => 'update',
         'adjust' => 'adjust',
@@ -446,6 +454,8 @@ final class RoutePermissionHeuristics
             'profile.',
             'dashboard',
             'relation-modal.',
+            // Autorizada no FormRequest pela permissão de alterar o registro de destino (StatusPermissionMap).
+            'status-transitions.',
             'notifications.',
             'comments.destroy',
             'attachments.download',

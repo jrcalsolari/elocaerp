@@ -2,11 +2,13 @@
 
 namespace App\Support\Export;
 
+use App\Enums\CommercialDocumentStatus;
 use App\Enums\CommercialDocumentType;
 use App\Models\CommercialDocument;
 use App\Services\Tql\SimpleFieldQlService;
 use App\Support\Http\AppliesEntityListFilters;
 use App\Support\Http\CommercialDocumentListSearch;
+use App\Support\Status\StatusDefinitionJoin;
 use App\Support\Tql\ListCommercialDocumentTqlFields;
 use App\Support\Tql\TqlRelationValues;
 use BackedEnum;
@@ -60,6 +62,9 @@ final class CommercialDocumentListExportHandler implements CatalogListExportHand
             ->with(['parties.partner', 'branch:id,name', 'warehouse:id,name', 'salesChannel:id,name'])
             ->orderByDesc('created_at');
 
+        // QA2-X-013: a situação sai com o nome cadastrado em status_definitions (o mesmo da tela), não com a chave.
+        StatusDefinitionJoin::addLabelSelect($query, $this->documentType->statusEntityType());
+
         if (! $applyListFilters) {
             return $query;
         }
@@ -88,7 +93,7 @@ final class CommercialDocumentListExportHandler implements CatalogListExportHand
                 'sales_channel' => (string) ($record->salesChannel?->name ?? ''),
                 'branch' => (string) ($record->branch?->name ?? ''),
                 'warehouse' => (string) ($record->warehouse?->name ?? ''),
-                'status' => $this->formatEnum($record->status),
+                'status' => $this->statusLabel($record),
                 'type' => $this->formatEnum($record->type),
                 'subtotal', 'discount', 'total' => $this->formatMoney($record->getAttribute($key)),
                 'issue_date', 'start_date', 'end_date', 'valid_until' => $this->formatDate($record->getAttribute($key)),
@@ -110,6 +115,19 @@ final class CommercialDocumentListExportHandler implements CatalogListExportHand
         );
 
         return (string) ($party?->partner?->name ?? '');
+    }
+
+    private function statusLabel(CommercialDocument $record): string
+    {
+        $label = $record->getAttribute('status_label');
+
+        if (filled($label)) {
+            return (string) $label;
+        }
+
+        $status = $record->status instanceof BackedEnum ? $record->status : CommercialDocumentStatus::tryFrom((string) $record->status);
+
+        return $status instanceof CommercialDocumentStatus ? $status->label() : $this->formatEnum($record->status);
     }
 
     private function formatEnum(mixed $value): string

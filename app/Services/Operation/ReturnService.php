@@ -137,6 +137,7 @@ class ReturnService
         }
 
         $requested = [];
+        $errors = [];
 
         foreach ($items as $index => $item) {
             $productId = (string) ($item['product_id'] ?? '');
@@ -156,9 +157,17 @@ class ReturnService
             });
 
             if ($match === null) {
-                throw ValidationException::withMessages([
-                    "items.{$index}.product_id" => 'Este item não está em posse do cliente nesta locação.',
-                ]);
+                $assetsWithCustomer = $returnable
+                    ->filter(fn (array $entry) => (string) ($entry['product_id'] ?? '') === $productId && ! empty($entry['asset_id']))
+                    ->pluck('asset_label')
+                    ->filter()
+                    ->values();
+
+                $errors += ($assetId === null || $assetId === '') && $assetsWithCustomer->isNotEmpty()
+                    ? ["items.{$index}.asset_id" => 'Item seriado: informe o bem devolvido (um por linha). Com o cliente: '.$assetsWithCustomer->implode(', ').'.']
+                    : ["items.{$index}.product_id" => 'Este item não está em posse do cliente nesta locação.'];
+
+                continue;
             }
 
             $available = (float) ($match['available_quantity'] ?? 0);
@@ -166,10 +175,14 @@ class ReturnService
             $requested[$key] = ($requested[$key] ?? 0) + $qty;
 
             if ($requested[$key] > $available + 0.0001) {
-                throw ValidationException::withMessages([
-                    "items.{$index}.quantity" => 'Quantidade maior que o saldo em posse do cliente.',
-                ]);
+                $errors["items.{$index}.quantity"] = $assetId
+                    ? 'Bem seriado volta um por linha: use quantidade 1 para cada bem.'
+                    : 'Quantidade maior que o saldo em posse do cliente (com o cliente: '.rtrim(rtrim(number_format($available, 4, ',', ''), '0'), ',').').';
             }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
     }
 
@@ -242,7 +255,8 @@ class ReturnService
                 $asset->update(['warehouse_id' => $warehouse->id]);
             }
 
-            $needsMaintenance = $requiresInspection || $condition === 'damaged';
+            // Só o bem avariado fica em manutenção à espera da vistoria (aberta para ele); o devolvido em bom estado volta à prateleira.
+            $needsMaintenance = $condition === 'damaged';
             $this->assetStateMachine->returnFromClient($asset->fresh(), $needsMaintenance);
 
             if (! $needsMaintenance) {
@@ -288,7 +302,7 @@ class ReturnService
             }
 
             Inspection::query()->create([
-                'movement_id' => $return->id,
+                'predecessor_id' => $return->id,
                 'asset_id' => $assetId,
                 'status' => 'pending',
                 'notes' => $item['condition'] === 'missing'

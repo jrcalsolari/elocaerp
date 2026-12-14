@@ -19,6 +19,8 @@ export function useCancelListPage({
     menuActions,
     cancelRowLabel = 'Cancelar',
     bulkCancelLabel = 'Cancelar selecionados',
+    bulkCancelPrompt = null,
+    cancelPrompt = null,
 }) {
     const selection = useBulkSelection(rows);
 
@@ -43,6 +45,8 @@ export function useCancelListPage({
         extraActions,
         menuActions,
         cancelRowLabel,
+        bulkCancelPrompt,
+        cancelPrompt,
     });
 
     const actionsColumn = useMemo(() => buildActionsColumn(), [buildActionsColumn]);

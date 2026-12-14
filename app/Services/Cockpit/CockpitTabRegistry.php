@@ -3,6 +3,7 @@
 namespace App\Services\Cockpit;
 
 use App\Services\Cockpit\Contracts\CockpitTabInterface;
+use App\Services\Cockpit\Tabs\AiUsageCockpitTab;
 use App\Services\Cockpit\Tabs\CommercialCockpitTab;
 use App\Services\Cockpit\Tabs\FieldCockpitTab;
 use App\Services\Cockpit\Tabs\FinancialCockpitTab;
@@ -36,6 +37,7 @@ class CockpitTabRegistry
         'fiscal' => FiscalCockpitTab::class,
         'atendimentos' => TicketsCockpitTab::class,
         'campo' => FieldCockpitTab::class,
+        'ia' => AiUsageCockpitTab::class,
     ];
 
     /**
@@ -86,6 +88,10 @@ class CockpitTabRegistry
         }
 
         if ($tabId === 'campo' && ! app(FieldLicenseService::class)->isFieldLicensedForTenant()) {
+            return false;
+        }
+
+        if ($tabId === 'ia' && ! auth()->user()?->can(AiUsageCockpitTab::PERMISSION)) {
             return false;
         }
 

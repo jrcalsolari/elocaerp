@@ -5,12 +5,13 @@ import StatusBadge from '@/Components/StatusBadge';
 import ListRecordLink from '@/Components/ListRecordLink';
 import { ListEditModalOverlay, ListModalOpenButton, ListModalOverlay, useIndexWorkspaceModal } from '@/Components/ListModalOverlay';
 import { useCancelListPage } from '@/hooks/useCancelListPage';
-import { buildRentalCancelConfirmOptions } from '@/utils/rentalCancelConfirm';
+import { buildRentalCancelConfirmOptions, rentalCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import { RentalQuickForm } from '@/Pages/Commercial/Documents/Partials/RentalQuickForm';
 import CommercialDocumentSummaryChips from '@/Pages/Commercial/Partials/CommercialDocumentSummaryChips';
 import { commercialScreenItems } from '@/Pages/Commercial/Partials/CommercialScreenLinks';
 import { logisticsDashboardAside, logisticsDashboardTop } from '@/Pages/Operation/Partials/LogisticsScreenLinks';
 import RentalShowPanel from '@/Pages/Commercial/Documents/Partials/RentalShowPanel';
+import PipelineDocumentShowPanel from '@/Pages/Commercial/Documents/Partials/PipelineDocumentShowPanel';
 import {
     commercialDocumentStatusLabels,
     commercialDocumentStatusTones,
@@ -94,10 +95,11 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, document
         entityLabel: pipeline?.entityLabel ?? 'locação',
         canCancelRow: canCancelRental,
         getCancelConfirmOptions: (row) => (
-            row.cancel_assessment
-                ? buildRentalCancelConfirmOptions(row.cancel_assessment)
-                : null
+            pipeline
+                ? null
+                : buildRentalCancelConfirmOptions(row.cancel_assessment ?? null)
         ),
+        bulkCancelPrompt: pipeline ? null : rentalCancelReasonPrompt,
         onEdit: pipeline ? undefined : handleEditRental,
         canEditRow: pipeline ? () => false : canEditRental,
         extraActions: (row) => [
@@ -172,12 +174,22 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, document
                 label: 'Situação',
                 sortable: true,
                 render: (row) => (
-                    <StatusBadge
-                        entityType={pipeline ? undefined : 'rental'}
-                        value={row.status}
-                        labels={pipeline ? (statusLabels ?? {}) : commercialDocumentStatusLabels}
-                        tones={commercialDocumentStatusTones}
-                    />
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                        <StatusBadge
+                            entityType={pipeline ? undefined : 'rental'}
+                            value={row.status}
+                            labels={pipeline ? (statusLabels ?? {}) : commercialDocumentStatusLabels}
+                            tones={commercialDocumentStatusTones}
+                        />
+                        {row.expired_without_shipment ? (
+                            <span
+                                className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                                title="O período terminou e nada foi enviado. Reprograme ou cancele a locação."
+                            >
+                                Vencida sem envio
+                            </span>
+                        ) : null}
+                    </span>
                 ),
             },
             {
@@ -373,22 +385,27 @@ export default function Index({ items, filters, tqlSchema, fieldLabels, document
                 modal={modal}
                 modalProps={showRentalModalProps}
                 when="show-rental"
-                title={showRentalModalProps?.rental?.number || 'Locação'}
+                title={(pipeline ? showRentalModalProps?.document?.number : showRentalModalProps?.rental?.number) || (pipeline?.printPrefix ?? 'Locação')}
                 size="fullscreen"
-                recordKey="rental"
+                recordKey={pipeline ? 'document' : 'rental'}
                 onClose={closeModal}
             >
                 {(props, onClose) => (
-                    <RentalShowPanel {...props} onClose={onClose} />
+                    pipeline
+                        // QA2-COM-038: negociação e proposta não abrem o painel nem as ações de locação.
+                        ? <PipelineDocumentShowPanel {...props} onClose={onClose} />
+                        : <RentalShowPanel {...props} onClose={onClose} />
                 )}
             </ListModalOverlay>
 
-            <CommercialDocumentListAssistant
-                route="commercial.rentals.index"
-                search={filters?.search ?? ''}
-                tql={filters?.tql ?? ''}
-                recordId={modal?.recordId ?? null}
-            />
+            {!pipeline && (
+                <CommercialDocumentListAssistant
+                    route="commercial.rentals.index"
+                    search={filters?.search ?? ''}
+                    tql={filters?.tql ?? ''}
+                    recordId={modal?.recordId ?? null}
+                />
+            )}
         </>
     );
 }

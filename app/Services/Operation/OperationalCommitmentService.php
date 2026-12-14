@@ -5,8 +5,10 @@ namespace App\Services\Operation;
 use App\Enums\AvailabilityType;
 use App\Enums\CommercialDocumentType;
 use App\Enums\CommitmentType;
+use App\Models\CommercialDocument;
 use App\Models\OperationalCommitment;
 use App\Models\StatusDefinition;
+use App\Services\Commercial\RentalDispatchOverdueDetector;
 use Illuminate\Database\Eloquent\Builder;
 
 class OperationalCommitmentService
@@ -18,7 +20,7 @@ class OperationalCommitmentService
     {
         return OperationalCommitment::query()
             ->with([
-                'document:id,number,type,status',
+                'document:id,number,type,status,end_date',
                 'document.customer.partner:id,name',
                 'product:id,name,sku',
                 'asset:id,serial_number,asset_tag,product_id',
@@ -76,6 +78,55 @@ class OperationalCommitmentService
             'completed' => $query->where('status', 'completed'),
             default => null,
         };
+    }
+
+    /**
+     * Compromissos acompanham o fim do documento de origem: contrato concluído conclui as reservas,
+     * cancelado/estornado cancela; contrato reaberto devolve as reservas concluídas para ativas.
+     */
+    public function syncWithOrigin(CommercialDocument $origin): void
+    {
+        $status = $origin->status instanceof \BackedEnum ? $origin->status->value : (string) $origin->status;
+        [$from, $to] = match ($status) {
+            'completed' => [['active'], 'completed'],
+            'cancelled', 'reversed' => [['active', 'completed'], 'cancelled'],
+            'draft' => [[], null],
+            default => [['completed'], 'active'],
+        };
+
+        if ($to === null) {
+            return;
+        }
+
+        OperationalCommitment::query()
+            ->where('origin_document_id', $origin->getKey())
+            ->whereIn('status', $from)
+            ->get()
+            ->each(fn (OperationalCommitment $commitment) => $commitment->update(['status' => $to]));
+    }
+
+    /**
+     * QA2-COM-023: indicadores derivados da reserva ativa, sem mudar o status gravado. A disponibilidade já não conta
+     * a reserva de locação vencida sem envio (QA2-COM-007/019) nem a de contrato encerrado (QA2-COM-015); a listagem
+     * avisa o mesmo, para as telas contarem a mesma história.
+     */
+    public function withDerivedFlags(OperationalCommitment $commitment): OperationalCommitment
+    {
+        $document = $commitment->relationLoaded('document') ? $commitment->document : null;
+        $isActive = $commitment->status === 'active';
+        $isRental = $document !== null && $document->type === CommercialDocumentType::Rental;
+        $originStatus = $document?->status instanceof \BackedEnum ? $document->status->value : (string) ($document?->status ?? '');
+
+        $commitment->setAttribute(
+            'expired_without_shipment',
+            $isActive && $isRental && app(RentalDispatchOverdueDetector::class)->isExpiredWithoutShipment($document),
+        );
+        $commitment->setAttribute(
+            'released_by_origin',
+            $isActive && $isRental && in_array($originStatus, ['completed', 'cancelled', 'reversed'], true),
+        );
+
+        return $commitment;
     }
 
     public function loadForShow(OperationalCommitment $commitment): OperationalCommitment

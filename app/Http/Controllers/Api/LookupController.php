@@ -25,6 +25,7 @@ use App\Services\Partner\PartnerService;
 use App\Support\Brazilian\BrazilianInputNormalizer;
 use App\Support\CodedOptionLabel;
 use App\Support\Organization\LocationAccess;
+use App\Support\Partner\InactivePartnerGuard;
 use App\Support\ProductNameLabel;
 use App\Support\ProductStockRules;
 use Illuminate\Http\JsonResponse;
@@ -112,11 +113,12 @@ class LookupController extends Controller
         }
 
         $like = "%{$q}%";
+        $activeOnly = $request->boolean('active_only');
 
         $results = match ($entity) {
             'partners' => Partner::query()
                 ->whereNull('merged_into_id')
-                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q))
+                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q, $activeOnly))
                 ->limit(20)
                 ->get([
                     'id',
@@ -195,21 +197,21 @@ class LookupController extends Controller
             'clients' => Partner::query()
                 ->where('is_client', true)
                 ->whereNull('merged_into_id')
-                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q))
+                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q, $activeOnly))
                 ->limit(20)
                 ->get(['id', 'name', 'document'])
                 ->map(fn ($p) => ['id' => $p->id, 'label' => trim($p->name.($p->document ? " ({$p->document})" : ''))]),
             'suppliers' => Partner::query()
                 ->where('is_supplier', true)
                 ->whereNull('merged_into_id')
-                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q))
+                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q, $activeOnly))
                 ->limit(20)
                 ->get(['id', 'name', 'document'])
                 ->map(fn ($p) => ['id' => $p->id, 'label' => trim($p->name.($p->document ? " ({$p->document})" : ''))]),
             'representatives' => Partner::query()
                 ->where('is_representative', true)
                 ->whereNull('merged_into_id')
-                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q))
+                ->tap(fn ($query) => $this->applyPartnerLookupSearch($query, $q, $activeOnly))
                 ->limit(20)
                 ->get(['id', 'name', 'document'])
                 ->map(fn ($p) => ['id' => $p->id, 'label' => trim($p->name.($p->document ? " ({$p->document})" : ''))]),
@@ -419,8 +421,16 @@ class LookupController extends Controller
         ]);
     }
 
-    private function applyPartnerLookupSearch($query, string $search): void
+    /**
+     * Busca de parceiro por nome/documento. Com `active_only` (autocomplete de documento novo, RN-PAR-05 /
+     * QA2-COM-031), os inativos ficam fora; filtros de listagem e cadastros continuam vendo todos.
+     */
+    private function applyPartnerLookupSearch($query, string $search, bool $activeOnly = false): void
     {
+        if ($activeOnly) {
+            $query->where(fn ($builder) => $builder->whereNull('status')->orWhere('status', '!=', InactivePartnerGuard::INACTIVE_STATUS));
+        }
+
         $like = "%{$search}%";
         $digits = BrazilianInputNormalizer::digitsOnly($search) ?? '';
 

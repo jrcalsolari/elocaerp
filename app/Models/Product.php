@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ControlMode;
 use App\Enums\RecordOrigin;
 use App\Models\Concerns\HasAttachments;
+use App\Models\Concerns\HasStatusDefinition;
 use App\Models\Concerns\PurgesExclusiveChildrenOnSoftDelete;
 use App\Support\ProductStockRules;
 use App\Support\UniqueKeyNormalizer;
@@ -19,6 +20,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class Product extends Model
 {
     use HasAttachments;
+    use HasStatusDefinition;
     use LogsActivity;
     use PurgesExclusiveChildrenOnSoftDelete;
     use SoftDeletes;

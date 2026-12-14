@@ -18,7 +18,7 @@ class AvailabilityApiController extends Controller
         $validated = $request->validate([
             'product_id' => ['required', 'uuid'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'quantity' => ['sometimes', 'numeric', 'min:0.0001'],
             'warehouse_id' => ['nullable', 'uuid'],
         ]);
@@ -36,6 +36,12 @@ class AvailabilityApiController extends Controller
     public function calendar(Request $request, AvailabilityMatrixService $matrix, CustomFieldService $customFields): JsonResponse
     {
         abort_unless($request->user()?->can('commercial.documents.view'), 403);
+
+        $request->validate([
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.($request->input('start_date') ?: now()->toDateString())],
+            'warehouse_id' => ['nullable', 'uuid'],
+        ]);
 
         $start = (string) $request->input('start_date', now()->toDateString());
         $end = (string) $request->input('end_date', now()->addDays(13)->toDateString());

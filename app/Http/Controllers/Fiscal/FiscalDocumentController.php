@@ -7,6 +7,9 @@ use App\Enums\PrintDocumentType;
 use App\Http\Controllers\Concerns\ExportsCatalogList;
 use App\Http\Controllers\Concerns\RedirectsAfterFiscalEvent;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Fiscal\CancelFiscalDocumentRequest;
+use App\Http\Requests\Fiscal\CorrectFiscalDocumentRequest;
+use App\Http\Requests\Fiscal\InutilizeFiscalDocumentRequest;
 use App\Http\Requests\Fiscal\StoreFiscalDocumentRequest;
 use App\Models\Branch;
 use App\Models\CommercialDocument;
@@ -16,6 +19,7 @@ use App\Models\Partner;
 use App\Services\Commercial\CommercialDocumentSummaryService;
 use App\Services\Fiscal\FiscalDocumentDashboard;
 use App\Services\Fiscal\FiscalDocumentService;
+use App\Services\Fiscal\FiscalEmissionReadinessService;
 use App\Services\Fiscal\FiscalEventResponseParser;
 use App\Services\Fiscal\FiscalEventService;
 use App\Services\Fiscal\FiscalReportingService;
@@ -210,12 +214,10 @@ class FiscalDocumentController extends Controller
         return back()->with('success', 'Consulta SEFAZ/ADN realizada.');
     }
 
-    public function correction(Request $request, FiscalDocument $fiscalDocument): RedirectResponse
+    public function correction(CorrectFiscalDocumentRequest $request, FiscalDocument $fiscalDocument): RedirectResponse
     {
         $this->authorize('fiscal.documents.correct');
-        $validated = $request->validate([
-            'correction' => ['required', 'string', 'min:15', 'max:1000'],
-        ]);
+        $validated = $request->validated();
 
         try {
             $event = $this->fiscalEventService->registerCorrection($fiscalDocument, $validated['correction']);
@@ -269,27 +271,20 @@ class FiscalDocumentController extends Controller
         return $daeventoService->toResponse($event);
     }
 
-    public function cancel(Request $request, FiscalDocument $fiscalDocument): RedirectResponse
+    public function cancel(CancelFiscalDocumentRequest $request, FiscalDocument $fiscalDocument): RedirectResponse
     {
         $this->authorize('fiscal.documents.cancel');
-        $validated = $request->validate([
-            'reason' => ['required', 'string', 'min:15', 'max:255'],
-        ]);
+        $validated = $request->validated();
 
         $event = $this->fiscalEventService->registerCancellation($fiscalDocument, $validated['reason']);
 
         return $this->redirectAfterCancellation($event);
     }
 
-    public function inutilize(Request $request, FiscalDocument $fiscalDocument): RedirectResponse
+    public function inutilize(InutilizeFiscalDocumentRequest $request, FiscalDocument $fiscalDocument): RedirectResponse
     {
         $this->authorize('fiscal.documents.inutilize');
-        $validated = $request->validate([
-            'justification' => ['required', 'string', 'min:15', 'max:255'],
-            'series' => ['nullable', 'string', 'max:5'],
-            'n_ini' => ['nullable', 'integer', 'min:1'],
-            'n_fin' => ['nullable', 'integer', 'min:1'],
-        ]);
+        $validated = $request->validated();
 
         try {
             $this->fiscalEventService->registerInutilization(
@@ -393,6 +388,8 @@ class FiscalDocumentController extends Controller
         return [
             'fiscalDocument' => $document,
             'canPrintDanfe' => app(NfeDanfeService::class)->supports($document),
+            // QA2-COM-056: o aviso de certificado do monitor usa a filial emissora do documento.
+            'fiscalReadiness' => app(FiscalEmissionReadinessService::class)->summaryForDocumentBranch($document->branch_id),
         ];
     }
 

@@ -38,6 +38,7 @@ use App\Models\Warehouse;
 use App\Models\Webhook;
 use App\Services\Organization\BranchAttendanceService;
 use App\Services\Platform\PdvSettingService;
+use App\Services\Status\StatusRecordBackfiller;
 use Database\Seeders\Demo\DemoAuthorizedFiscalSeeder;
 use Database\Seeders\Demo\DemoConstrutorPublishedPageSeeder;
 use Database\Seeders\Demo\DemoExploratoryMinimumSeeder;
@@ -600,7 +601,6 @@ class DemoTenantSeeder extends Seeder
             'auto_post_opening_to_financial' => false,
             'require_salesperson' => false,
             'require_partner' => false,
-            'emit_nfce_mode' => '0',
             'receipt_footer_text' => 'Obrigado pela preferência!',
         ]);
 
@@ -661,6 +661,9 @@ class DemoTenantSeeder extends Seeder
 
         // Papéis/permissões e tenant_members (operador, admin) após volume ou migrate-fresh tenant.
         $this->call(TenantRolesSeeder::class);
+
+        // Liga à situação os registros gravados direto no banco pelos seeders de volume.
+        app(StatusRecordBackfiller::class)->backfill();
 
         tenancy()->end();
 

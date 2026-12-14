@@ -20,9 +20,12 @@ use App\Observers\AutomationFinancialTitleObserver;
 use App\Observers\ListRecordObserver;
 use App\Observers\TicketDetailListRecordObserver;
 use App\Observers\UserTenantMemberObserver;
+use App\Services\Status\StatusTransitionContext;
 use App\Support\Activation\ActivationExecutionIsolator;
 use App\Support\Api\ApiLabelPresenter;
 use App\Support\Automation\AutomationFilterScopeRegistry;
+use App\Support\Status\StatusCatalogRepository;
+use App\Support\Status\StatusModuleRegistry;
 use App\View\Composers\AppBrandingComposer;
 use App\View\Composers\PrintBrandingComposer;
 use Illuminate\Auth\RequestGuard;
@@ -47,7 +50,20 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ApiLabelPresenter::class);
+        $this->app->singleton(StatusModuleRegistry::class);
+        $this->app->scoped(StatusCatalogRepository::class);
+        $this->app->scoped(StatusTransitionContext::class);
         $this->app->bind(StanclTenantAssetsController::class, TenantAssetsController::class);
+
+        /**
+         * O log de uso de IA grava por uma conexão própria (mesmo banco da central): uma transação desfeita
+         * de quem chamou a IA (ensaio de ação, rodada de avaliação) não pode apagar o consumo que o provedor cobrou.
+         */
+        $usageConnection = (string) config('ai_usage.connection', 'central');
+
+        if ($usageConnection !== 'central' && config("database.connections.{$usageConnection}") === null) {
+            config(["database.connections.{$usageConnection}" => config('database.connections.central')]);
+        }
     }
 
     /**

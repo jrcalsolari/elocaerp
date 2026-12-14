@@ -1,3 +1,4 @@
+import StatusTransitionMenu from '@/Components/Status/StatusTransitionMenu';
 import StatusBadge from '@/Components/StatusBadge';
 import {
     RecordShowHero,
@@ -20,6 +21,7 @@ import FiscalEmissionSetupAlert from '@/Components/Fiscal/FiscalEmissionSetupAle
 import { fiscalSetupBlockingMessage } from '@/utils/fiscalEmissionSetup';
 import { absoluteRoute, usePrintPreview } from '@/Components/PrintPreviewModal';
 import { useConfirm } from '@/Components/ConfirmDialog';
+import { documentCancelReasonPrompt } from '@/utils/rentalCancelConfirm';
 import { reloadModalProps, reloadWorkspacePartial } from '@/utils/workspacePartialVisit';
 import { router, usePage } from '@inertiajs/react';
 import { formatMoney } from '@/utils/money';
@@ -42,12 +44,15 @@ export default function ServiceOrderShowPanel({
     transitions = [],
     hasFinancialPosting = false,
     canCancel = false,
+    fiscalReadiness: documentFiscalReadiness,
     onClose,
     onEdit,
 }) {
     const confirm = useConfirm();
     const { open: openPrintPreview } = usePrintPreview();
-    const fiscalReadiness = usePage().props.fiscalEmissionReadiness;
+    const pageFiscalReadiness = usePage().props.fiscalEmissionReadiness;
+    // QA2-COM-056: aviso e trava pela filial da O.S., não pela filial principal.
+    const fiscalReadiness = documentFiscalReadiness !== undefined ? documentFiscalReadiness : pageFiscalReadiness;
 
     if (!record) {
         return null;
@@ -78,26 +83,34 @@ export default function ServiceOrderShowPanel({
         reloadWorkspacePartial({}, ['modalProps']);
     };
 
-    const handleTransition = (status) => {
-        router.post(route('operation.service-orders.transition', record.id), { status }, {
+    const handleCancel = async () => {
+        // QA2-COM-055 (RN-AUD-05): o diálogo pede o motivo; o confirm devolve o texto digitado.
+        const reason = await confirm({
+            title: 'Cancelar O.S.?',
+            message: 'A ordem de serviço será marcada como cancelada.',
+            confirmLabel: 'Sim, cancelar',
+            cancelLabel: 'Voltar',
+            prompt: documentCancelReasonPrompt,
+        });
+
+        if (!reason) {
+            return;
+        }
+
+        router.post(route('operation.service-orders.transition', record.id), { status: 'cancelled', reason }, {
             preserveScroll: true,
             onSuccess: reload,
         });
     };
 
-    const handleCancel = async () => {
-        const accepted = await confirm({
-            title: 'Cancelar O.S.?',
-            message: 'A ordem de serviço será marcada como cancelada.',
-            confirmLabel: 'Sim, cancelar',
-            cancelLabel: 'Voltar',
-        });
+    const handleTransition = (status) => {
+        if (status === 'cancelled') {
+            handleCancel();
 
-        if (!accepted) {
             return;
         }
 
-        router.post(route('operation.service-orders.transition', record.id), { status: 'cancelled' }, {
+        router.post(route('operation.service-orders.transition', record.id), { status }, {
             preserveScroll: true,
             onSuccess: reload,
         });
@@ -173,7 +186,7 @@ export default function ServiceOrderShowPanel({
 
     return (
         <div className="space-y-5">
-            {showEmitNfse && <FiscalEmissionSetupAlert documentType="nfse" />}
+            {showEmitNfse && <FiscalEmissionSetupAlert documentType="nfse" readiness={fiscalReadiness} />}
             <RecordShowHero
                 theme={themeFromStatus(record.status)}
                 eyebrow="Ordem de serviço"
@@ -182,12 +195,17 @@ export default function ServiceOrderShowPanel({
                 subtitle={customerParty?.partner?.name ?? equipmentSummary(record)}
                 meta={[customerParty?.partner?.name ? equipmentSummary(record) : null].filter((value) => value && value !== '—')}
                 badge={(
-                    <StatusBadge
+                    <StatusTransitionMenu
+                        entityType="service_order"
+                        recordId={record.id}
+                        onChanged={reload}
+                        fallback={<StatusBadge
                         entityType="service_order"
                         value={record.status}
                         labels={maintenanceStatusLabels}
                         tones={maintenanceStatusTones}
                         size="lg"
+                    />}
                     />
                 )}
                 chips={[serviceOrderPriorityLabels[record.priority]].filter(Boolean)}

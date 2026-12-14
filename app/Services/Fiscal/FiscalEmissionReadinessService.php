@@ -4,6 +4,7 @@ namespace App\Services\Fiscal;
 
 use App\Enums\FiscalDocumentType;
 use App\Models\Branch;
+use App\Models\FiscalNumberSequence;
 use App\Services\Organization\CompanyOnboardingService;
 use App\Support\Onboarding\CompanyModuleCatalog;
 
@@ -12,15 +13,80 @@ class FiscalEmissionReadinessService
     public function __construct(
         private CertificateA1Service $certificates,
         private CompanyOnboardingService $onboarding,
+        private FiscalNumberingService $numbering,
     ) {}
+
+    /**
+     * O que falta para a filial emitir NFC-e no PDV (decisão de 2026-12-14: NFC-e por filial). Exige certificado A1
+     * válido, CSC e ID do CSC e a numeração da NFC-e (série padrão) cadastrada no ambiente fiscal da filial, que
+     * todos os caixas da filial compartilham. Usa a filial como está em memória, para validar o CSC recém-digitado.
+     *
+     * @return list<string>
+     */
+    public function nfcePdvGaps(Branch $branch): array
+    {
+        $gaps = array_values($this->certificates->setupRequirements($branch, FiscalDocumentType::Nfce));
+
+        if ($this->nfceSequenceFor($branch) === null) {
+            $gaps[] = sprintf(
+                'Cadastre a numeração da NFC-e da filial (série %s, ambiente %s) em Configurações gerais → Numeração fiscal.',
+                $this->numbering->defaultSeries(FiscalDocumentType::Nfce),
+                ($branch->fiscal_environment ?? 'homologation') === 'production' ? 'produção' : 'homologação',
+            );
+        }
+
+        return $gaps;
+    }
+
+    private function nfceSequenceFor(Branch $branch): ?FiscalNumberSequence
+    {
+        if (! $branch->exists) {
+            return null;
+        }
+
+        return FiscalNumberSequence::query()
+            ->where('branch_id', $branch->id)
+            ->where('type', FiscalDocumentType::Nfce->value)
+            ->where('series', $this->numbering->defaultSeries(FiscalDocumentType::Nfce))
+            ->where('environment', $branch->fiscal_environment ?? 'homologation')
+            ->first();
+    }
 
     /**
      * @return array<string, mixed>|null
      */
     public function summaryForInertia(): ?array
     {
-        $branch = $this->onboarding->mainBranch();
+        return $this->summaryForBranch($this->onboarding->mainBranch());
+    }
 
+    /**
+     * Pendências fiscais da filial que emite o documento (QA2-COM-056, RN-FAT-04): a venda, a O.S. e o monitor
+     * fiscal avisam e travam pela filial do documento, não pela filial principal. Sem filial, vale a principal.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function summaryForDocumentBranch(?string $branchId): ?array
+    {
+        $branch = filled($branchId) ? Branch::query()->find($branchId) : null;
+        $summary = $this->summaryForBranch($branch ?? $this->onboarding->mainBranch());
+
+        if ($summary === null || $summary['gaps'] === []) {
+            return $summary;
+        }
+
+        $user = auth()->user();
+        $summary['can_configure'] = $user !== null
+            && ($user->can('settings.company-modules.update') || $user->can('branches.certificate'));
+
+        return $summary;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function summaryForBranch(?Branch $branch): ?array
+    {
         if ($branch === null) {
             return null;
         }

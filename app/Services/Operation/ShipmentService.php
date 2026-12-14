@@ -413,7 +413,7 @@ class ShipmentService
 
             if ($requested[$productId] > $available + 0.0001) {
                 throw ValidationException::withMessages([
-                    "items.{$index}.quantity" => 'Quantidade maior que o saldo disponível na locação.',
+                    "items.{$index}.quantity" => 'Quantidade maior que o saldo disponível na locação (disponível para envio: '.rtrim(rtrim(number_format(max($available, 0), 4, ',', ''), '0'), ',').').',
                 ]);
             }
         }

@@ -2,10 +2,14 @@
 
 namespace App\Services\Fiscal;
 
+use App\Enums\FinancialTitleType;
 use App\Enums\FiscalDocumentType;
+use App\Enums\PaymentMethodType;
+use App\Models\FinancialTitle;
 use App\Models\FiscalDocument;
 use App\Models\Partner;
 use App\Models\PartnerAddress;
+use App\Models\PaymentMethod;
 use App\Support\Brazilian\BrazilianDocumentValidator;
 use App\Support\Fiscal\FiscalRates;
 use App\Support\Fiscal\FiscalRounding;
@@ -216,12 +220,7 @@ class NfeMakeAdapter
         }
 
         $make->tagtransp((object) ['modFrete' => 9]);
-        $make->tagpag((object) []);
-        $make->tagdetPag((object) [
-            'indPag' => 0,
-            'tPag' => $isNfce ? '01' : '90',
-            'vPag' => $isNfce ? number_format($total, 2, '.', '') : 0,
-        ]);
+        $this->tagPayment($make, $document, $total, $isNfce);
 
         $infRespTec = $branch->inf_resp_tec ?? null;
         if (is_array($infRespTec) && filled($infRespTec['CNPJ'] ?? null)) {
@@ -240,6 +239,105 @@ class NfeMakeAdapter
         }
 
         return $xml;
+    }
+
+    /**
+     * QA2-COM-058: grupos `cobr` (fatura + duplicatas) e `pag` a partir dos títulos a receber do documento de origem.
+     * Venda parcelada ou com vencimento futuro sai a prazo (`indPag` 1) com uma `dup` por parcela; o `detPag` leva a
+     * forma de pagamento (boleto = 15, PIX = 17, …) e o valor total da nota. Sem títulos nem forma de pagamento,
+     * a NF-e segue "sem pagamento" (90), e a NFC-e segue em dinheiro.
+     */
+    private function tagPayment(Make $make, FiscalDocument $document, float $total, bool $isNfce): void
+    {
+        $vNf = number_format($total, 2, '.', '');
+        $commercial = $document->commercialDocument;
+        $titles = $commercial === null ? collect() : FinancialTitle::query()
+            ->with('paymentMethod')
+            ->where('commercial_document_id', $commercial->id)
+            ->where('type', FinancialTitleType::Receivable->value)
+            ->where('status', '!=', 'cancelled')
+            ->orderBy('installment')
+            ->orderBy('due_date')
+            ->get();
+
+        $paymentMethod = $titles->first(fn (FinancialTitle $title) => $title->paymentMethod !== null)?->paymentMethod
+            ?? $this->originPaymentMethod($commercial?->metadata ?? []);
+
+        if ($paymentMethod === null && $titles->isEmpty()) {
+            $make->tagpag((object) []);
+            $make->tagdetPag((object) [
+                'indPag' => 0,
+                'tPag' => $isNfce ? '01' : '90',
+                'vPag' => $isNfce ? $vNf : 0,
+            ]);
+
+            return;
+        }
+
+        $today = now()->startOfDay();
+        $onCredit = $titles->count() > 1
+            || $titles->contains(fn (FinancialTitle $title) => $title->due_date !== null && $title->due_date->copy()->startOfDay()->gt($today));
+
+        if (! $isNfce && $onCredit) {
+            $duplicates = round((float) $titles->sum(fn (FinancialTitle $title) => (float) $title->amount), 2);
+            $make->tagfat((object) [
+                'nFat' => mb_substr((string) ($commercial?->number ?: $document->number), 0, 60),
+                'vOrig' => number_format($duplicates, 2, '.', ''),
+                'vDesc' => '0.00',
+                'vLiq' => number_format($duplicates, 2, '.', ''),
+            ]);
+
+            foreach ($titles->values() as $index => $title) {
+                // SEFAZ: nDup sequencial com 3 dígitos e vencimento não anterior à emissão.
+                $dueDate = $title->due_date !== null && $title->due_date->copy()->startOfDay()->gt($today) ? $title->due_date : $today;
+                $make->tagdup((object) [
+                    'nDup' => str_pad((string) ($index + 1), 3, '0', STR_PAD_LEFT),
+                    'dVenc' => $dueDate->format('Y-m-d'),
+                    'vDup' => number_format((float) $title->amount, 2, '.', ''),
+                ]);
+            }
+        }
+
+        $tPag = $this->paymentCode($paymentMethod);
+        $make->tagpag((object) []);
+        $make->tagdetPag((object) array_filter([
+            'indPag' => $onCredit ? 1 : 0,
+            'tPag' => $tPag,
+            'xPag' => $tPag === '99' ? mb_substr((string) ($paymentMethod?->name ?: 'Outros'), 0, 60) : null,
+            'vPag' => $vNf,
+            // Cartão sem integração com o emissor (tpIntegra 2): grupo `card` obrigatório para tPag 03/04.
+            'tpIntegra' => in_array($tPag, ['03', '04'], true) ? 2 : null,
+        ], fn ($value) => $value !== null));
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    private function originPaymentMethod(array $metadata): ?PaymentMethod
+    {
+        $id = $metadata['payment_method_id'] ?? null;
+
+        return filled($id) ? PaymentMethod::query()->find($id) : null;
+    }
+
+    /**
+     * Tabela tPag da NF-e 4.00 a partir do tipo da forma de pagamento.
+     */
+    private function paymentCode(?PaymentMethod $paymentMethod): string
+    {
+        $type = $paymentMethod?->type instanceof PaymentMethodType
+            ? $paymentMethod->type
+            : PaymentMethodType::tryFrom((string) $paymentMethod?->type);
+
+        return match ($type) {
+            PaymentMethodType::Cash => '01',
+            PaymentMethodType::Card => '03',
+            PaymentMethodType::BankSlip => '15',
+            PaymentMethodType::Pix => '17',
+            PaymentMethodType::Transfer => '18',
+            PaymentMethodType::Other => '99',
+            null => '90',
+        };
     }
 
     /**

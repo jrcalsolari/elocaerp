@@ -37,6 +37,7 @@ use App\Services\Stock\StockPositionService;
 use App\Services\Tql\SimpleFieldQlService;
 use App\Support\Commercial\CommercialDocumentDuplicatePayload;
 use App\Support\Commercial\CommercialDocumentListPresenter;
+use App\Support\Commercial\DocumentFormStockContext;
 use App\Support\Export\CatalogListExportPresenter;
 use App\Support\Http\CommercialCreateDefaults;
 use App\Support\Http\CommercialDocumentListSearch;
@@ -45,6 +46,7 @@ use App\Support\Http\ListMoneySummary;
 use App\Support\Http\ListQuery;
 use App\Support\Http\TqlListProps;
 use App\Support\Http\WorkspaceModalRedirect;
+use App\Support\Partner\DocumentPartnerOptions;
 use App\Support\Tql\SaleTqlFields;
 use App\Support\Tql\TqlRelationValues;
 use Illuminate\Http\RedirectResponse;
@@ -154,7 +156,8 @@ class SaleController extends Controller
 
         $message = "Venda {$sale->number} registrada.";
         if (app(SaleStockReservationService::class)->hasShortage($sale->fresh('items'))) {
-            $message .= ' Há itens com falta de estoque; financeiro e NF-e ficam pendentes até cobertura.';
+            // QA2-FIN-003: o financeiro sai na aprovação; só a NF-e e a baixa do estoque esperam a cobertura da falta.
+            $message .= ' Há itens com falta de estoque: a NF-e e a baixa do estoque ficam pendentes até a cobertura (o financeiro é lançado na aprovação).';
         }
 
         return redirect()->route('operation.sales.index')->with('success', $message);
@@ -202,7 +205,12 @@ class SaleController extends Controller
             return back()->with('error', 'Fature a venda para finalizá-la. A NF-e autorizada conclui o pedido.');
         }
 
-        $doc = $this->statusService->transition($commercialDocument, $toStatus);
+        try {
+            $doc = $this->statusService->transition($commercialDocument, $toStatus, $request->validated('reason'));
+        } catch (InvalidArgumentException $exception) {
+            // QA2-COM-045: transição proibida (POST direto, aba com estado velho) volta 422 com a mensagem, não 500.
+            throw ValidationException::withMessages(['status' => $exception->getMessage()]);
+        }
         $status = $doc->status instanceof CommercialDocumentStatus ? $doc->status->value : (string) $doc->status;
         $label = $this->statusService->labelFor($doc, $status);
 
@@ -313,7 +321,7 @@ class SaleController extends Controller
             return null;
         }
 
-        return array_merge($this->createFormProps($request), [
+        return array_merge($this->createFormProps(DocumentFormStockContext::forEdit($request, $sale)), [
             'record' => $sale,
         ]);
     }
@@ -409,7 +417,8 @@ class SaleController extends Controller
         $productIds = array_values(array_filter((array) ($request?->input('product_ids') ?? [])));
 
         return array_merge([
-            'partners' => Partner::query()->where('is_client', true)->orderBy('name')->get(['id', 'name']),
+            // RN-PAR-05 (QA2-COM-031): cliente inativo fora do autocomplete de venda nova.
+            'partners' => DocumentPartnerOptions::clients(DocumentPartnerOptions::editedDocumentPartnerId($request)),
             'products' => Product::query()->where('is_service', false)->orderBy('name')->get(['id', 'name', 'sku', 'sale_price', 'is_service', 'control_mode', 'tracks_stock', 'stock_min']),
             'serviceProducts' => Product::query()->where('is_service', true)->orderBy('name')->get(['id', 'name', 'sale_price', 'is_service']),
             'paymentMethods' => PaymentMethod::query()->where('active', true)->orderBy('name')->get(['id', 'name']),

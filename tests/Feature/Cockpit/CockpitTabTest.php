@@ -21,7 +21,7 @@ test('cockpit index renderiza abas e payload inicial da aba geral', function () 
     $response->assertOk();
     $response->assertInertia(fn ($page) => $page
         ->component('Cockpit/Index')
-        ->has('tabs', 12)
+        ->has('tabs', 13)
         ->has('tabPayload.widgets')
         ->where('tabPayload.tabId', 'geral')
         ->has('tabPayload.overview.kpis')

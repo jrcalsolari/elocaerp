@@ -14,6 +14,7 @@ use App\Models\ReturnEntry;
 use App\Models\Shipment;
 use App\Services\Commercial\RentalCancellationAssessor;
 use App\Services\Deletion\ReferenceGuard;
+use App\Services\Operation\SaleReturnService;
 use Illuminate\Database\Eloquent\Model;
 
 final class CancellationGuardRegistry
@@ -112,7 +113,9 @@ final class CancellationGuardRegistry
                             ->where('commercial_document_id', $doc->id)
                             ->where('status', 'invoiced'),
                     ),
+                // QA2-COM-063: o cancelamento da devolução estorna as baixas do próprio reembolso.
                 fn (CommercialDocument $doc) => app(RentalCancellationAssessor::class)->isRentalDocument($doc)
+                    || $doc->type === CommercialDocumentType::SaleReturn
                     ? null
                     : ReferenceGuard::blockingWhere(
                         FinancialTitle::class,
@@ -126,11 +129,19 @@ final class CancellationGuardRegistry
                     ),
                 fn (CommercialDocument $doc) => ReferenceGuard::blockingWhere(
                     CommercialDocument::class,
-                    'documentos filhos ativos',
+                    $doc->type === CommercialDocumentType::Sale ? 'devoluções ou documentos filhos ativos' : 'documentos filhos ativos',
                     fn ($query) => $query
                         ->where('parent_id', $doc->id)
-                        ->where('status', '!=', CommercialDocumentStatus::Cancelled->value),
+                        ->where('status', '!=', CommercialDocumentStatus::Cancelled->value)
+                        // QA2-COM-063: a venda de troca é cancelada junto com a devolução.
+                        ->when(
+                            $doc->type === CommercialDocumentType::SaleReturn && filled($doc->metadata['exchange_sale_id'] ?? null),
+                            fn ($children) => $children->whereKeyNot($doc->metadata['exchange_sale_id']),
+                        ),
                 ),
+                fn (CommercialDocument $doc) => $doc->type === CommercialDocumentType::SaleReturn
+                    ? (implode(', ', app(SaleReturnService::class)->cancellationViolations($doc)) ?: null)
+                    : null,
                 function (CommercialDocument $doc) {
                     if ($doc->type !== CommercialDocumentType::PurchaseOrder) {
                         return null;

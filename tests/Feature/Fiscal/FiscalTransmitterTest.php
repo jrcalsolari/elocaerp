@@ -110,3 +110,29 @@ test('rejeição 656 recente continua segurando o CNPJ', function () {
 
     expect($message)->toContain('consumo indevido');
 });
+
+test('nota que já chega numerada grava o ambiente da filial ao ser transmitida', function () {
+    $this->mock(NfeMakeAdapter::class, function ($mock) {
+        $mock->shouldReceive('build')->once()->andThrow(ValidatorException::xmlErrors(['Elemento NCM inválido']));
+    });
+
+    $document = withTenant(function () {
+        $branch = Branch::query()->firstOrFail();
+        $branch->update(['fiscal_environment' => 'homologation']);
+        $document = FiscalDocument::query()->create([
+            'type' => FiscalDocumentType::Nfe,
+            'status' => 'pending',
+            'number' => '7',
+            'series' => '1',
+            'branch_id' => $branch->id,
+            'subtotal' => 10,
+            'total' => 10,
+        ]);
+
+        DB::transaction(fn () => app(FiscalTransmitter::class)->transmitNow($document));
+
+        return $document->fresh();
+    });
+
+    expect($document->environment)->toBe('homologation');
+});

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import Icon from '@/Components/Icon';
 import { formatMoney } from '@/utils/money';
-import { resolveStatusTone, statusToneBar } from '@/utils/statusTones';
+import { isHexColor, resolveStatusTone, statusToneBar } from '@/utils/statusTones';
 
 export default function KanbanColumn({
     column,
@@ -66,7 +66,15 @@ export default function KanbanColumn({
         >
             <header className="shrink-0 px-3 pb-2 pt-3">
                 <div className="flex items-center gap-2">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${statusToneBar[tone]}`} aria-hidden />
+                    {column.icon ? (
+                        <Icon name={column.icon} className="text-[11px]" style={isHexColor(column.color) ? { color: column.color } : undefined} />
+                    ) : (
+                        <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${isHexColor(column.color) ? '' : statusToneBar[tone]}`}
+                            style={isHexColor(column.color) ? { backgroundColor: column.color } : undefined}
+                            aria-hidden
+                        />
+                    )}
                     <button
                         type="button"
                         onClick={() => onFocus?.(column)}

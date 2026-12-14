@@ -1,8 +1,9 @@
 import FiscalEmissionSetupAlert from '@/Components/Fiscal/FiscalEmissionSetupAlert';
 import EntityRelationField from '@/Components/Form/EntityRelationField';
-import { toCalendarDateInput } from '@/utils/datetime';
+import { formatDate, toCalendarDateInput } from '@/utils/datetime';
 import FormActions from '@/Components/Form/FormActions';
-import FormAdvancedSection from '@/Components/Form/FormAdvancedSection';
+import FormContextBar from '@/Components/Form/FormContextBar';
+import FormDetailSection from '@/Components/Form/FormDetailSection';
 import FormField from '@/Components/Form/FormField';
 import FormGrid from '@/Components/Form/FormGrid';
 import FormSection from '@/Components/FormSection';
@@ -11,7 +12,7 @@ import Select from '@/Components/Form/Select';
 import TextInput from '@/Components/TextInput';
 import { commercialDocumentTypeLabels } from '@/config/constants';
 import { formatMoney } from '@/utils/money';
-import { hideWhenSingleOption, useEssentialCreateMode } from '@/hooks/useEssentialCreateMode';
+import { hasChoice } from '@/hooks/useEssentialCreateMode';
 import { useForm } from '@inertiajs/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 
@@ -36,7 +37,6 @@ function documentOptionLabel(document) {
 
 export function FiscalDocumentCreateForm({ documents, partners, branches, defaults = {}, onCancel, cancelHref }) {
     const formId = useId();
-    const showEssentialCreate = useEssentialCreateMode(null);
     const [showPicker, setShowPicker] = useState(!defaults.commercial_document_id);
     const [selectedDocument, setSelectedDocument] = useState(null);
 
@@ -137,6 +137,22 @@ export function FiscalDocumentCreateForm({ documents, partners, branches, defaul
     return (
         <form id={formId} onSubmit={submit} className="space-y-4">
             {fiscalTypeForAlert && <FiscalEmissionSetupAlert documentType={fiscalTypeForAlert} />}
+            <FormContextBar
+                items={[
+                    {
+                        key: 'branch_id',
+                        id: 'branch_id',
+                        label: 'Filial emitente',
+                        icon: 'building',
+                        relationKey: 'branch',
+                        value: data.branch_id ?? '',
+                        options: branches,
+                        onChange: (val) => setData('branch_id', val || null),
+                        error: errors.branch_id,
+                        hidden: !hasChoice(branches) && !errors.branch_id,
+                    },
+                ]}
+            />
             <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900/40">
                 <div>
                     <p className="text-xs uppercase tracking-wide text-gray-500">Documento de origem</p>
@@ -149,7 +165,7 @@ export function FiscalDocumentCreateForm({ documents, partners, branches, defaul
                 </SecondaryButton>
             </div>
 
-            <FormSection title="Nota fiscal" icon="file-invoice" description="Tipo e total; demais campos fiscais no modo avançado." collapsible={false}>
+            <FormSection title="Nota fiscal" icon="file-invoice" description="Tipo, para quem e o valor. Emissão e detalhamento dos valores vêm abaixo." collapsible={false}>
                 <FormGrid>
                     <FormField label="Tipo" htmlFor="type" required span={4} error={errors.type}>
                         <Select id="type" value={data.type} onChange={(e) => setData('type', e.target.value)} required hasError={Boolean(errors.type)}>
@@ -157,6 +173,17 @@ export function FiscalDocumentCreateForm({ documents, partners, branches, defaul
                                 <option key={t.value} value={t.value}>{t.label}</option>
                             ))}
                         </Select>
+                    </FormField>
+                    <FormField label="Destinatário" htmlFor="partner_id" span={8} error={errors.partner_id}>
+                        <EntityRelationField
+                            relationKey="partner"
+                            id="partner_id"
+                            value={data.partner_id ?? ''}
+                            onChange={(val) => setData('partner_id', val || null)}
+                            options={partners}
+                            allowEmpty
+                            hasError={Boolean(errors.partner_id)}
+                        />
                     </FormField>
                     <FormField label="Total" htmlFor="total" required span={4} error={errors.total}>
                         <TextInput
@@ -174,40 +201,30 @@ export function FiscalDocumentCreateForm({ documents, partners, branches, defaul
                 </FormGrid>
             </FormSection>
 
-            <FormAdvancedSection description="Emissão, filial, parceiro e valores detalhados.">
+            <FormDetailSection
+                title="Emissão e valores"
+                icon="calculator"
+                persistKey="fiscal-document:values"
+                errors={errors}
+                fields={['issue_date', 'subtotal', 'tax_total']}
+                summary={[
+                    data.issue_date ? { label: 'Emissão', value: formatDate(data.issue_date) } : null,
+                    data.subtotal !== '' && data.subtotal != null ? { label: 'Subtotal', value: formatMoney(data.subtotal) } : null,
+                    data.tax_total !== '' && data.tax_total != null ? { label: 'Impostos', value: formatMoney(data.tax_total) } : null,
+                ]}
+            >
                 <FormGrid>
-                    <FormField label="Data de emissão" htmlFor="issue_date" span={4}>
+                    <FormField label="Data de emissão" htmlFor="issue_date" span={4} error={errors.issue_date}>
                         <TextInput id="issue_date" type="date" className="block w-full" value={data.issue_date} onChange={(e) => setData('issue_date', e.target.value)} />
                     </FormField>
-                    {!hideWhenSingleOption(branches, showEssentialCreate) && (
-                        <FormField label="Filial" htmlFor="branch_id" span={4}>
-                            <EntityRelationField
-                                relationKey="branch"
-                                id="branch_id"
-                                value={data.branch_id ?? ''}
-                                onChange={(val) => setData('branch_id', val || null)}
-                                options={branches}
-                            />
-                        </FormField>
-                    )}
-                    <FormField label="Parceiro" htmlFor="partner_id" span={4}>
-                        <EntityRelationField
-                            relationKey="partner"
-                            id="partner_id"
-                            value={data.partner_id ?? ''}
-                            onChange={(val) => setData('partner_id', val || null)}
-                            options={partners}
-                            allowEmpty
-                        />
-                    </FormField>
-                    <FormField label="Subtotal" htmlFor="subtotal" span={4}>
+                    <FormField label="Subtotal" htmlFor="subtotal" span={4} error={errors.subtotal}>
                         <TextInput id="subtotal" type="number" step="0.01" min="0" className="block w-full" value={data.subtotal} onChange={(e) => setData('subtotal', e.target.value)} />
                     </FormField>
-                    <FormField label="Impostos" htmlFor="tax_total" span={4}>
+                    <FormField label="Impostos" htmlFor="tax_total" span={4} error={errors.tax_total}>
                         <TextInput id="tax_total" type="number" step="0.01" min="0" className="block w-full" value={data.tax_total} onChange={(e) => setData('tax_total', e.target.value)} />
                     </FormField>
                 </FormGrid>
-            </FormAdvancedSection>
+            </FormDetailSection>
 
             <input type="hidden" name="financial_title_id" value={data.financial_title_id} readOnly />
             <FormActions formId={formId} processing={processing} submitLabel="Salvar rascunho" onCancel={onCancel} cancelHref={cancelHref} />

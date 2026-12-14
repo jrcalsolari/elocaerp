@@ -22,10 +22,15 @@ final class FinancialTitleOriginPolicy
         }
     }
 
+    /**
+     * QA2-FIN-006 (RN-FIN-03/04, RN-AUD-03): o estorno de uma baixa é sempre permitido, com motivo, também em título
+     * gerado por documento comercial. É compensação (grava `financial_settlement_reversals` e o lançamento inverso no
+     * caixa); o título e o documento continuam como estão, e o título volta a aberto. Só então o documento de origem
+     * pode ser reaberto ou cancelado ("Estorne as baixas antes de…"). Cancelar ou estornar o próprio título segue
+     * pelo documento de origem (`assertAllowsDirectCancelOrReverse`).
+     */
     public static function assertAllowsSettlementReversal(FinancialTitle $title): void
     {
-        if (self::hasDocumentOrigin($title) && ! filled($title->billing_cycle_id)) {
-            throw new InvalidArgumentException(self::DIRECT_ACTION_MESSAGE);
-        }
+        // Sem restrição de origem: ver o PHPDoc.
     }
 }

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\EntityType;
 use App\Models\StatusDefinition;
+use App\Services\Status\StatusWorkflowProvisioner;
 use Illuminate\Database\Seeder;
 
 class StatusDefinitionSeeder extends Seeder
@@ -32,6 +33,12 @@ class StatusDefinitionSeeder extends Seeder
                 );
             }
         }
+
+        /**
+         * Liga cada situação ao estado base do módulo (App\Support\Status\Modules), cria as que faltam,
+         * define inicial/padrão por base e semeia o workflow (transições) do sistema.
+         */
+        app(StatusWorkflowProvisioner::class)->provision();
     }
 
     /**

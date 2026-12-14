@@ -2,6 +2,8 @@
 
 namespace App\Support\Tql;
 
+use App\Enums\PaymentMethodType;
+
 class PaymentMethodTqlFields
 {
     /**
@@ -39,13 +41,10 @@ class PaymentMethodTqlFields
      */
     public static function typeValues(): array
     {
-        return [
-            ['id' => 'cash', 'name' => 'Dinheiro'],
-            ['id' => 'pix', 'name' => 'PIX'],
-            ['id' => 'card', 'name' => 'Cartão'],
-            ['id' => 'bank_slip', 'name' => 'Boleto'],
-            ['id' => 'transfer', 'name' => 'Transferência'],
-        ];
+        return array_map(
+            fn (PaymentMethodType $type) => ['id' => $type->value, 'name' => $type->label()],
+            PaymentMethodType::cases(),
+        );
     }
 
     public static function typeLabel(?string $value): string

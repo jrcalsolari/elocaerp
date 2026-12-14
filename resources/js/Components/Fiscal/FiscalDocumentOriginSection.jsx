@@ -77,6 +77,14 @@ export default function FiscalDocumentOriginSection({
                 <ShowDetailField label="Número" value={fiscalDocument.number} />
                 <ShowDetailField label="Emissão" value={formatDate(fiscalDocument.issue_date)} />
                 <ShowDetailField label="Total" value={formatMoney(fiscalDocument.total)} emphasize />
+                {/* QA2-X-020 (RN-FAT-04): nota rejeitada mostra o código e o motivo da SEFAZ (cStat/xMotivo). */}
+                {['rejected', 'denied'].includes(fiscalDocument.status) && (fiscalDocument.status_code || fiscalDocument.status_message) && (
+                    <ShowDetailField
+                        label="Motivo da rejeição"
+                        value={[fiscalDocument.status_code, fiscalDocument.status_message].filter(Boolean).join(' — ')}
+                        span="full"
+                    />
+                )}
                 {fiscalDocument.access_key && (
                     <ShowDetailField label="Chave de acesso" value={fiscalDocument.access_key} mono span="full" />
                 )}

@@ -3,7 +3,7 @@
 namespace App\Services\Integrations\Inbound\Targets;
 
 use App\Enums\EntityType;
-use App\Models\StatusDefinition;
+use App\Support\Status\StatusBehaviorResolver;
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
 
@@ -90,17 +90,15 @@ abstract class AbstractInboundTarget implements InboundTarget
         }
 
         $statusKey = $status instanceof BackedEnum ? (string) $status->value : (string) $status;
+        $resolver = app(StatusBehaviorResolver::class);
 
-        $definition = StatusDefinition::query()
-            ->where('entity_type', $entityType->value)
-            ->where('key', $statusKey)
-            ->first();
-
-        if ($definition !== null && $definition->blocks_editing) {
-            return "Situação \"{$definition->label}\" não permite alteração.";
+        if (! $resolver->recordBlocksEditing($record, $entityType)) {
+            return null;
         }
 
-        return null;
+        $label = $resolver->definitionForRecord($record)?->label ?? $resolver->definition($entityType, $statusKey)?->label ?? $statusKey;
+
+        return "Situação \"{$label}\" não permite alteração.";
     }
 
     public function recordLabel(Model $record): string
