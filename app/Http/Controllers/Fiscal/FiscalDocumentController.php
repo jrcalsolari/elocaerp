@@ -159,7 +159,7 @@ class FiscalDocumentController extends Controller
     {
         try {
             return $danfeService->xmlResponse($fiscalDocument);
-        } catch (\InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException $exception) {
             return response($exception->getMessage(), 422, ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
     }
