@@ -22,10 +22,14 @@ test('motor calcula locação privada 2026 com IBS/CBS 0,9+0,1 sem retenção', 
 
     $result = withTenant(function () use ($engine) {
         $group = TaxGroup::query()->where('name', 'Locação de equipamentos móveis')->firstOrFail();
+        // PIS/COFINS não cumulativo (1,65% / 7,6%) só existe no Lucro Real.
+        $branch = Branch::query()->where('is_main', true)->first();
+        $branch?->update(['tax_regime' => 'lucro_real']);
 
         return $engine->calculate([
             'base_amount' => 1000,
             'tax_group_id' => $group->id,
+            'branch' => $branch,
             'competence_date' => '2026-08-01',
             'destination_state' => 'SP',
             'lines' => [['type' => 'rental', 'amount' => 1000]],

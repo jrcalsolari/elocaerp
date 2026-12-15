@@ -67,6 +67,9 @@ class DemoCommercialVolumeSeeder extends Seeder
             ]);
         });
 
+        // Locações em situações fixas (canceladas, reservadas…) entram primeiro e contam para o total de 25.
+        $this->seedStaticRentals($context, $clients, $products);
+
         $this->seedUntilCount(CommercialDocumentType::Rental, 25, function (int $i) use ($rentalService, $context, $clients, $products) {
             if ($i < 3) {
                 return null;
@@ -101,8 +104,6 @@ class DemoCommercialVolumeSeeder extends Seeder
                 return null;
             }
         });
-
-        $this->seedStaticRentals($context, $clients, $products);
 
         $this->seedUntilCount(CommercialDocumentType::Sale, 25, function (int $i) use ($saleService, $context, $clients, $products) {
             $quantityProducts = $products->filter(
@@ -303,9 +304,11 @@ class DemoCommercialVolumeSeeder extends Seeder
     {
         $count = CommercialDocument::query()->where('type', $type)->count();
         $attempts = 0;
+        // Índice próprio: quando uma combinação é recusada (ex.: sem saldo livre), a próxima tentativa usa outra combinação.
+        $index = $count;
 
         while ($count < $target && $attempts < $target * 2) {
-            $result = $factory($count);
+            $result = $factory($index++);
             $attempts++;
 
             if ($result === null) {

@@ -8,7 +8,6 @@ use App\Models\CommercialDocument;
 use App\Models\Warehouse;
 use App\Services\Cancellation\EntityCancellationService;
 use App\Services\Cockpit\CockpitBroadcastService;
-use App\Services\Commercial\DocumentStatusIntervalRecorder;
 use App\Services\Financial\FinancialDocumentPostingService;
 use App\Services\Fiscal\AutoFiscalEmissionService;
 use App\Services\Status\StatusDefinitionService;
@@ -27,7 +26,6 @@ class ServiceOrderStatusService
         private readonly FinancialDocumentPostingService $postingService,
         private readonly StockLedger $stockLedger,
         private readonly AutoFiscalEmissionService $autoFiscalEmission,
-        private readonly DocumentStatusIntervalRecorder $statusIntervals,
     ) {}
 
     /**
@@ -71,7 +69,6 @@ class ServiceOrderStatusService
             if ($toStatus === 'cancelled' && filled($reason)) {
                 $cancellation->recordReason($document, (string) $reason);
             }
-            $this->statusIntervals->recordTransition($document, $toStatus, auth()->id());
             $document = $document->fresh(['items.product', 'parties', 'branch', 'warehouse']);
 
             if ($this->statusDefinitions->affectsStock(EntityType::ServiceOrder, $toStatus)

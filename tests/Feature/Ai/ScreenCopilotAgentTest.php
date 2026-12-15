@@ -224,19 +224,19 @@ test('delegação da GIA: o cartão do subagente fica na conversa da GIA, acumul
         ->and(CostCenter::query()->where('code', 'UNGIA')->exists())->toBeFalse();
 });
 
-test('telas com regra própria gravam pelos ganchos da spec: situação padrão é única por módulo', function () {
+test('telas com regra própria gravam pelos ganchos da spec: situação inicial é única por módulo', function () {
     $tool = entityTool(CreateEntityRecordTool::class, 'statuses');
-    $previous = StatusDefinition::query()->where('entity_type', 'rental')->where('is_default', true)->first();
+    $previous = StatusDefinition::query()->where('entity_type', 'rental')->where('is_initial', true)->first();
 
     $result = decodeTool($tool, ['payload' => [
-        'entity_type' => 'rental', 'key' => 'nova_padrao', 'label' => 'Nova padrão', 'is_default' => true, 'sort_order' => 99,
+        'entity_type' => 'rental', 'base_status' => 'draft', 'key' => 'nova_inicial', 'label' => 'Nova inicial', 'is_initial' => true, 'sort_order' => 99,
     ]]);
 
     expect($result['success'] ?? false)->toBeTrue()
-        ->and(StatusDefinition::query()->where('entity_type', 'rental')->where('is_default', true)->pluck('key')->all())->toBe(['nova_padrao']);
+        ->and(StatusDefinition::query()->where('entity_type', 'rental')->where('is_initial', true)->pluck('key')->all())->toBe(['nova_inicial']);
 
     if ($previous !== null) {
-        expect($previous->fresh()->is_default)->toBeFalse();
+        expect($previous->fresh()->is_initial)->toBeFalse();
     }
 });
 

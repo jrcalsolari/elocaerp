@@ -10,7 +10,6 @@ use App\Models\CommercialDocument;
 use App\Models\Maintenance;
 use App\Models\Product;
 use App\Models\StatusDefinition;
-use App\Services\Commercial\DocumentStatusIntervalRecorder;
 use App\Services\Commercial\RentalStateMachine;
 use App\Services\Organization\DocumentSequenceService;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +26,6 @@ class ServiceOrderService
 
     public function __construct(
         private readonly DocumentSequenceService $documentSequenceService,
-        private readonly DocumentStatusIntervalRecorder $statusIntervals,
     ) {}
 
     /**
@@ -49,11 +47,6 @@ class ServiceOrderService
             ]));
 
             $this->syncRelations($order, $payload);
-
-            $status = $order->status instanceof \BackedEnum
-                ? $order->status->value
-                : (string) $order->status;
-            $this->statusIntervals->open($order, $status, auth()->id());
 
             return $order->fresh(['items', 'parties.partner', 'asset', 'costCenter']);
         });

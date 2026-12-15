@@ -20,6 +20,7 @@ use App\Models\FinancialAccount;
 use App\Models\PdvRegister;
 use App\Models\StatusDefinition;
 use App\Services\Organization\BranchService;
+use App\Services\Status\StatusDefinitionService;
 use App\Support\Organization\LocationAccess;
 use App\Support\Tql\BranchTqlFields;
 use App\Support\Tql\CustomFieldDefinitionTqlFields;
@@ -118,19 +119,18 @@ final class OrganizationEntitySpecs
             ],
             fields: [
                 'entity_type' => "Módulo: {$entityTypes}",
+                'base_status' => 'Estado base que a situação representa no sistema (obrigatório; chave de um estado base do módulo, ex.: draft, approved, cancelled)',
                 'key' => 'Chave técnica, única por módulo (ex.: em_analise)',
                 'label' => 'Nome exibido',
+                'description' => 'Descrição da situação',
                 'color' => 'Cor: gray, green, red, amber, blue, indigo ou purple',
-                'is_default' => 'Situação padrão do módulo (desmarca a anterior)',
+                'is_initial' => 'Situação inicial do módulo (só uma por módulo; desmarca a anterior)',
+                'is_base_default' => 'Situação padrão do estado base (usada quando o sistema leva o registro a essa base)',
                 'is_active' => 'Ativa',
-                'affects_stock' => 'Movimenta estoque',
-                'affects_financial' => 'Gera efeito financeiro',
-                'blocks_editing' => 'Bloqueia edição do documento',
-                'show_in_listing' => 'Aparece na listagem',
                 'sort_order' => 'Ordem de exibição',
             ],
             searchColumns: [],
-            listColumns: ['entity_type', 'key', 'label', 'color', 'is_default', 'is_active', 'sort_order'],
+            listColumns: ['entity_type', 'base_status', 'key', 'label', 'color', 'is_initial', 'is_active', 'sort_order'],
             tqlFields: fn () => StatusDefinitionTqlFields::definitions(),
             storeRequest: StoreStatusDefinitionRequest::class,
             updateRequest: UpdateStatusDefinitionRequest::class,
@@ -140,25 +140,8 @@ final class OrganizationEntitySpecs
             defaultSort: 'sort_order',
             description: 'Situações (status) personalizáveis de cada módulo: pedidos, locações, OS, chamados etc.',
             searchUsing: fn (Builder $query, string $search) => $query->search($search),
-            creator: function (array $data): Model {
-                if ($data['is_default'] ?? false) {
-                    StatusDefinition::query()->where('entity_type', $data['entity_type'])->update(['is_default' => false]);
-                }
-
-                return StatusDefinition::query()->create($data);
-            },
-            updater: function (Model $status, array $data): Model {
-                if ($data['is_default'] ?? false) {
-                    StatusDefinition::query()
-                        ->where('entity_type', $status->getAttribute('entity_type'))
-                        ->whereKeyNot($status->getKey())
-                        ->update(['is_default' => false]);
-                }
-
-                $status->update($data);
-
-                return $status;
-            },
+            creator: fn (array $data): Model => app(StatusDefinitionService::class)->create($data),
+            updater: fn (Model $status, array $data): Model => app(StatusDefinitionService::class)->update($status, $data),
         );
     }
 

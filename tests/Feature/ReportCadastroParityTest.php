@@ -88,6 +88,7 @@ test('ordem de serviço abre intervalo de situação na criação', function () 
             'branch' => Branch::query()->where('active', true)->first(),
             'warehouse' => Warehouse::query()->where('active', true)->first(),
             'serviceProduct' => $serviceProduct,
+            'existingOrderIds' => CommercialDocument::query()->where('type', 'service_order')->pluck('id')->all(),
         ];
     });
 
@@ -104,11 +105,14 @@ test('ordem de serviço abre intervalo de situação na criação', function () 
         ]],
     ])->assertRedirect();
 
-    withTenant(function () {
-        $orderId = CommercialDocument::query()
+    withTenant(function () use ($fixtures) {
+        $orderIds = CommercialDocument::query()
             ->where('type', 'service_order')
-            ->latest('id')
-            ->value('id');
+            ->whereNotIn('id', $fixtures['existingOrderIds'])
+            ->pluck('id');
+
+        expect($orderIds)->toHaveCount(1);
+        $orderId = $orderIds->first();
 
         expect(DocumentStatusInterval::query()->where('commercial_document_id', $orderId)->count())->toBe(1);
     });
